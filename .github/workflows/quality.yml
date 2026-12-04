@@ -49,10 +49,23 @@ jobs:
       - uses: actions/checkout@v4
       - name: Start rootless Docker as a systemd user service
         run: |
+          # The hosted image has Docker binaries, but not necessarily its APT source.
+          sudo install -d -m 0755 /etc/apt/keyrings
+          curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o "$RUNNER_TEMP/docker.asc"
+          sudo install -m 0644 "$RUNNER_TEMP/docker.asc" /etc/apt/keyrings/docker.asc
+          sudo tee /etc/apt/sources.list.d/docker.sources >/dev/null <<EOF
+          Types: deb
+          URIs: https://download.docker.com/linux/ubuntu
+          Suites: noble
+          Components: stable
+          Architectures: $(dpkg --print-architecture)
+          Signed-By: /etc/apt/keyrings/docker.asc
+          EOF
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends docker-ce-rootless-extras uidmap dbus-user-session slirp4netns
+          sudo apt-get install -y --no-install-recommends docker-ce docker-ce-cli docker-ce-rootless-extras uidmap dbus-user-session slirp4netns
           # Only on this disposable hosted VM. Do not leave a rootful fallback.
           sudo systemctl disable --now docker.service docker.socket
+          sudo rm -f /run/docker.sock
           sudo loginctl enable-linger "$(id -un)"
           runtime_dir=$(loginctl show-user "$(id -un)" --property=RuntimePath --value)
           test "$runtime_dir" = "/run/user/$(id -u)"
