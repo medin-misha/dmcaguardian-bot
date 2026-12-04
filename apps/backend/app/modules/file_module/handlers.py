@@ -1,9 +1,10 @@
 import logging
 import mimetypes
+from botocore.exceptions import BotoCoreError, ClientError
 from typing import Annotated
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, Form, UploadFile, status, BackgroundTasks
+from fastapi import APIRouter, Depends, Form, HTTPException, UploadFile, status, BackgroundTasks
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -23,24 +24,7 @@ from .utils import sanitize_filename, validate_upload_size
 router = APIRouter(prefix="/files", tags=["Files"])
 logger = logging.getLogger(__name__)
 
-SessionDep = Annotated[AsyncSession, Depends(database.get_session)]
-
-# MIME-типы, которые браузер способен выполнить как активный top-level документ
-# (исполнить встроенный <script>). Если отдать такой файл с его «настоящим» MIME,
-# открытие ссылки в новой вкладке исполнит скрипт в origin'е админ-панели —
-# Stored XSS (например, evil.svg, присланный внешним пользователем в чат).
-# Поэтому подобные типы принудительно понижаем до application/octet-stream,
-# чтобы браузер скачивал файл, а не рендерил его.
-DANGEROUS_INLINE_MIME_TYPES: frozenset[str] = frozenset(
-    {
-        "image/svg+xml",
-        "text/html",
-        "application/xhtml+xml",
-        "text/xml",
-        "application/xml",
-    }
-)
-
+SessionDep = Annotated[AsyncSession, Depends(database.get_session, scope="function")]
 
 @router.post(
     "/",
@@ -62,6 +46,7 @@ async def upload_file(
         filename=filename,
         content_type=file.content_type or "application/octet-stream",
     )
+    session.info.setdefault("uploaded_links", []).append(link)
     try:
         return await CRUD.create(
             data=FileCreate(link=link, name=filename, note=note),
@@ -85,16 +70,35 @@ async def download_file(
     file_record: File = await CRUD.get(model=File, session=session, id=id)
     stream_gen = s3_client.stream(link=file_record.link)
 
+    try:
+        first = await anext(stream_gen, b"")
+    except (ValueError, ClientError, BotoCoreError, OSError) as exc:
+        missing = isinstance(exc, ValueError) or (isinstance(exc, ClientError) and exc.response["ResponseMetadata"]["HTTPStatusCode"] == 404)
+        raise HTTPException(404 if missing else 503, "File unavailable") from None
+
+    async def chunks():
+        if first:
+            yield first
+        async for part in stream_gen:
+            yield part
+
+    class ObjectResponse(StreamingResponse):
+        async def __call__(self, scope, receive, send):
+            try:
+                await super().__call__(scope, receive, send)
+            finally:
+                await stream_gen.aclose()
+
     content_type, _ = mimetypes.guess_type(file_record.name)
     media_type = content_type or "application/octet-stream"
     # Опасные для инлайнового рендера типы понижаем до octet-stream, чтобы
     # браузер их скачивал, а не исполнял как документ (защита от Stored XSS).
-    if media_type in DANGEROUS_INLINE_MIME_TYPES:
+    if media_type not in {"image/jpeg", "image/png", "image/gif", "image/webp"}:
         media_type = "application/octet-stream"
 
     encoded_name = quote(file_record.name, safe="")
-    return StreamingResponse(
-        stream_gen,
+    return ObjectResponse(
+        chunks(),
         media_type=media_type,
         headers={
             "Content-Disposition": f"attachment; filename*=UTF-8''{encoded_name}",

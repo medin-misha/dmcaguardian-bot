@@ -28,7 +28,7 @@ from .models import Admin
 # чтобы самим контролировать тело и заголовки ответа 401.
 _bearer_scheme = HTTPBearer(auto_error=False)
 
-SessionDep = Annotated[AsyncSession, Depends(database.get_session)]
+SessionDep = Annotated[AsyncSession, Depends(database.get_session, scope="function")]
 BearerDep = Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer_scheme)]
 ServiceTokenDep = Annotated[str | None, Header(alias="X-Service-Token")]
 

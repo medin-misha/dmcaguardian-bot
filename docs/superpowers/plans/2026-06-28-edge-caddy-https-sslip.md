@@ -1,3 +1,5 @@
+> Исторический документ: MinIO и его публичная консоль заменены SeaweedFS. Актуальные настройки: [infra/README.md](../../../infra/README.md). Не применяйте команды из этого документа для текущего деплоя.
+
 # Edge-Caddy + HTTPS через sslip.io — Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.

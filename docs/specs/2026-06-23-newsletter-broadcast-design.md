@@ -1,3 +1,5 @@
+> Исторический документ: MinIO и его публичная консоль заменены SeaweedFS. Актуальные настройки: [infra/README.md](../../infra/README.md). Не применяйте команды из этого документа для текущего деплоя.
+
 # Newsletter broadcast — backend producer + bot consumer (design)
 
 Date: 2026-06-23

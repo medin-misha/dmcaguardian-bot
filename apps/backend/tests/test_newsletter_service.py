@@ -13,7 +13,7 @@ from app.modules.telegram_module.utils.newsletter import build_newsletter_payloa
 
 class SendNewsletterTests(unittest.IsolatedAsyncioTestCase):
     async def test_empty_audience_raises_404_and_does_not_publish(self) -> None:
-        request = NewsletterRequest.model_validate({"text": "hi"})
+        request = NewsletterRequest.model_validate({"audience": "all", "text": "hi"})
         session = MagicMock()
         with (
             patch.object(CRUD, "count", AsyncMock(return_value=0)),
@@ -27,7 +27,7 @@ class SendNewsletterTests(unittest.IsolatedAsyncioTestCase):
             publish.assert_not_awaited()
 
     async def test_no_content_raises_400(self) -> None:
-        request = NewsletterRequest.model_validate({"text": None})
+        request = NewsletterRequest.model_validate({"audience": "all", "text": None})
         session = MagicMock()
         with patch.object(CRUD, "count", AsyncMock(return_value=5)):
             with self.assertRaises(HTTPException) as ctx:
@@ -35,7 +35,7 @@ class SendNewsletterTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(ctx.exception.status_code, 400)
 
     async def test_text_over_limit_raises_400_and_does_not_publish(self) -> None:
-        request = NewsletterRequest.model_validate({"text": "a" * 1025})
+        request = NewsletterRequest.model_validate({"audience": "all", "text": "a" * 1025})
         session = MagicMock()
         with patch.object(
             newsletter_service, "enqueue_outbox_message", AsyncMock()
@@ -46,7 +46,7 @@ class SendNewsletterTests(unittest.IsolatedAsyncioTestCase):
             publish.assert_not_awaited()
 
     async def test_text_only_publishes_one_message(self) -> None:
-        request = NewsletterRequest.model_validate({"text": "hello"})
+        request = NewsletterRequest.model_validate({"audience": "all", "text": "hello"})
         session = MagicMock()
         with (
             patch.object(CRUD, "count", AsyncMock(return_value=3)),
@@ -82,7 +82,7 @@ class SendNewsletterChunkingTests(unittest.IsolatedAsyncioTestCase):
     async def test_send_newsletter_splits_into_chunks(self) -> None:
         # 1200 получателей при chunk_size=500 → 3 чанка (500, 500, 200).
         chat_ids = list(range(1, 1201))
-        request = NewsletterRequest.model_validate({"text": "hello"})
+        request = NewsletterRequest.model_validate({"audience": "all", "text": "hello"})
         session = MagicMock()
         with (
             patch.object(settings, "newsletter_chunk_size", 500),
@@ -121,7 +121,7 @@ class SendNewsletterChunkingTests(unittest.IsolatedAsyncioTestCase):
 class BuildNewsletterPayloadTests(unittest.TestCase):
     def test_build_payload_carries_broadcast_meta(self) -> None:
         # Payload одного чанка несёт общий broadcast_id и диагностику chunk_*.
-        request = NewsletterRequest.model_validate({"text": "hi"})
+        request = NewsletterRequest.model_validate({"audience": "all", "text": "hi"})
         payload = build_newsletter_payload(
             chat_ids=[1, 2],
             request=request,

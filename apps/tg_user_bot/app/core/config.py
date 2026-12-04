@@ -7,6 +7,7 @@
 """
 
 from pathlib import Path
+from urllib.parse import quote
 
 from pydantic import AliasChoices, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -22,10 +23,13 @@ class MainSettings(BaseSettings):
         env_file_encoding="utf-8",
         case_sensitive=True,
         extra="ignore",
+        hide_input_in_errors=True,
+        env_ignore_empty=True,
     )
 
     project_name: str = "Telegram Template"
-    drop_pending_updates: bool = True
+    drop_pending_updates: bool = False
+    broadcast_enabled: bool = False
     debug: bool = Field(default=False, validation_alias=AliasChoices("DEBUG", "debug"))
     token: SecretStr = Field(validation_alias="TOKEN")
     backend_url: str | None = Field(default=None, validation_alias="BACKEND_URL")
@@ -56,8 +60,8 @@ class MainSettings(BaseSettings):
         default=None,
         validation_alias=AliasChoices("ADMIN_CONTACT_URL", "admin_contact_url"),
     )
-    persona_guide_path: Path = Field(
-        default=BASE_DIR / "assets" / "sila_tvorozhka.pdf",
+    persona_guide_path: Path | None = Field(
+        default=None,
         validation_alias=AliasChoices("PERSONA_GUIDE_PATH", "persona_guide_path"),
     )
     persona_video_path: Path = Field(
@@ -66,8 +70,8 @@ class MainSettings(BaseSettings):
     )
     # Ассеты воронки для агентств; пока отдельных материалов нет,
     # по умолчанию переиспользуются файлы persona.
-    business_guide_path: Path = Field(
-        default=BASE_DIR / "assets" / "sila_tvorozhka.pdf",
+    business_guide_path: Path | None = Field(
+        default=None,
         validation_alias=AliasChoices("BUSINESS_GUIDE_PATH", "business_guide_path"),
     )
     business_video_path: Path = Field(
@@ -170,7 +174,7 @@ class MainSettings(BaseSettings):
         if not self.redis_password:
             return None
         return (
-            f"redis://:{self.redis_password}@"
+            f"redis://:{quote(self.redis_password, safe='')}@"
             f"{self.redis_host}:{self.redis_port}/{self.redis_db}"
         )
 

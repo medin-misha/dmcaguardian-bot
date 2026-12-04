@@ -31,7 +31,7 @@ async def application_health_check() -> dict[str, object]:
 
 @router.get("/health/db")
 async def database_health_check(
-    session: AsyncSession = Depends(database.get_session),
+    session: AsyncSession = Depends(database.get_session, scope="function"),
 ) -> dict[str, object]:
     try:
         await session.execute(text("SELECT 1"))

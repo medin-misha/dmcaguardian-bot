@@ -21,7 +21,7 @@ from .services import (
 
 router = APIRouter(prefix="/chat", tags=["chat"])
 
-SessionDep = Annotated[AsyncSession, Depends(database.get_session)]
+SessionDep = Annotated[AsyncSession, Depends(database.get_session, scope="function")]
 
 
 # Эндпоинты для админки — под Bearer JWT.

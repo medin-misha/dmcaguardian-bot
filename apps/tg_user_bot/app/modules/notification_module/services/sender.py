@@ -6,7 +6,7 @@ from enum import Enum
 
 from aiogram import Bot
 from aiogram.client.default import DefaultBotProperties
-from aiogram.exceptions import TelegramForbiddenError, TelegramRetryAfter
+from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, TelegramRetryAfter
 from aiogram.types import (
     BufferedInputFile,
     InlineKeyboardButton,
@@ -142,7 +142,7 @@ async def _send_with_retry(make_request, chat_id: int):
                 MAX_FLOOD_RETRIES,
             )
             await asyncio.sleep(exc.retry_after)
-        except TelegramForbiddenError:
+        except (TelegramBadRequest, TelegramForbiddenError):
             logger.info("[notification] chat_id=%s blocked the bot, skipping", chat_id)
             return DeliveryResult(DeliveryStatus.PERMANENT_FAILURE)
         except Exception:

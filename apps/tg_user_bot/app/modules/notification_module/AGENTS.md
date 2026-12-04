@@ -65,7 +65,7 @@ text, so a caption packed with special chars could still overflow once escaped.
 The backend splits a broadcast into chunks (one RMQ message per chunk) that share one `broadcast_id`. The sender uses a two-phase per-recipient marker: `claim` creates a unique short-lived `processing` value with `SET NX`; success and permanent 403 failures atomically become long-lived `sent`; temporary failures atomically release only the owning worker's claim and raise `RetryableRMQError`, so the transport rejects with `requeue=True`. On redelivery, completed recipients are skipped and only released recipients are retried.
 
 - Both loops (`_broadcast_text`, `_broadcast_file`) claim before sending. In `_broadcast_file` the claim runs BEFORE building media, so a skipped recipient does not consume the byte-upload that captures the reusable Telegram file_id.
-- Degrade → claim returns an untracked claim (send without dedup) when `broadcast_id` is `None` (old message during rolling deploy) OR Redis is unavailable/errors. Delivery is prioritized over dedup; a warning is logged.
+- Broadcasts require Redis claims; errors are retryable and are parked after bounded redelivery. Older broadcast envelopes use their message ID when broadcast_id is absent. Transactional notifications require no broadcast marker.
 - Store: `services/idempotency.py` (`idempotency_store` singleton), connected/closed in `app/bot/lifecycle.py`. Config (`app/core/config.py`): `redis_host`/`redis_port`/`redis_db`/`redis_password` (mirror of the backend, single `redis_password` secret from `infra/.env`) + `redis_url` property; marker TTL `newsletter_idempotency_ttl_seconds` (default `172800` = 48h, ENV).
 
 ## How Consumer Registration works
@@ -81,3 +81,8 @@ register_consumer(
 )
 ```
 to execute at module-level. This registers the callback with the RMQ registry, and it will be run when the RMQ client initializes during startup hook inside `app/bot/lifecycle.py`.
+
+Unlike an explicitly enabled newsletter, telegram.notification requires exactly one
+positive private Telegram user ID (at most 52 bits). Check raw JSON before coercion;
+legacy unsigned ASCII decimal strings are normalized to int. An unsafe destination
+is confirmed to the durable hold queue before ack; never attempt a Telegram send.

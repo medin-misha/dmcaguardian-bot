@@ -36,3 +36,5 @@
   это проверяет `tests/test_persona_funnel.py`.
 - Состояние пользователя живёт в backend (`user_stats.state`), бот ничего
   не хранит локально.
+
+Release: guide path defaults to None. Only an explicitly approved PDF is delivered. Without it, the funnel sends neutral contact/application buttons and records state; no guide promise or video caption. The legacy training asset is never an approved guide.

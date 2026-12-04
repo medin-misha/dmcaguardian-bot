@@ -23,7 +23,7 @@ if config.config_file_name is not None:
 from app import Base
 from app.core import settings
 target_metadata = Base.metadata
-config.set_main_option("sqlalchemy.url", settings.database_url)
+config.set_main_option("sqlalchemy.url", settings.database_url.replace("%", "%%"))
 
 # other values from the config, defined by the needs of env.py,
 # can be acquired:

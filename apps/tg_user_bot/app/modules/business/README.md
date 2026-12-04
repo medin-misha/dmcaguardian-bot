@@ -42,6 +42,6 @@ deep-link payload: если это `business`, вызывается `run_start_f
   это проверяет `tests/test_business_funnel.py`.
 - Состояние пользователя живёт в backend (`user_stats.state`), бот ничего
   не хранит локально.
-- Пути к ассетам по умолчанию указывают на те же файлы, что и у persona
-  (`sila_tvorozhka.pdf`, `coala.mp4`) — когда появятся отдельные материалы
-  для агентств, задайте `BUSINESS_GUIDE_PATH`/`BUSINESS_VIDEO_PATH`.
+
+
+Release: guide path defaults to None. Only an explicitly approved PDF is delivered. Without it, the funnel sends neutral contact/application buttons and records state; no guide promise or video caption. The legacy training asset is never an approved guide.

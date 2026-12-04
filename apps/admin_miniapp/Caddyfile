@@ -6,6 +6,9 @@
 
 	# API проксируем на backend в той же docker-сети (один origin → нет CORS).
 	handle /api/* {
+		request_body {
+			max_size 21MiB
+		}
 		reverse_proxy backend:8000
 	}
 

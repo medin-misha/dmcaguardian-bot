@@ -183,7 +183,7 @@ async def run_drip_sweep() -> int:
     Каждое правило — своя транзакция: ошибка одного правила (битые кнопки,
     гонка с удалением) логируется и не стопорит остальные.
     """
-    if not settings.drip_enabled:
+    if not settings.broadcast_enabled or not settings.drip_enabled:
         return 0
 
     tz = ZoneInfo(settings.drip_timezone)

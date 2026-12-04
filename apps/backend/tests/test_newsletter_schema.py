@@ -11,7 +11,7 @@ class NewsletterRequestValidationTests(unittest.TestCase):
         # both url and callback_data -> invalid
         with self.assertRaises(ValidationError):
             NewsletterRequest.model_validate(
-                {
+                {"audience": "all",
                     "filters": {},
                     "text": "hi",
                     "use_buttons": "INLINE",
@@ -21,7 +21,7 @@ class NewsletterRequestValidationTests(unittest.TestCase):
         # neither -> invalid
         with self.assertRaises(ValidationError):
             NewsletterRequest.model_validate(
-                {
+                {"audience": "all",
                     "filters": {},
                     "text": "hi",
                     "use_buttons": "INLINE",
@@ -30,7 +30,7 @@ class NewsletterRequestValidationTests(unittest.TestCase):
             )
         # exactly one -> valid
         ok = NewsletterRequest.model_validate(
-            {
+            {"audience": "all",
                 "filters": {},
                 "text": "hi",
                 "use_buttons": "INLINE",
@@ -52,7 +52,7 @@ class NewsletterRequestValidationTests(unittest.TestCase):
         for bad_url in bad_urls:
             with self.assertRaises(ValidationError, msg=bad_url):
                 NewsletterRequest.model_validate(
-                    {
+                    {"audience": "all",
                         "filters": {},
                         "text": "hi",
                         "use_buttons": "INLINE",
@@ -68,7 +68,7 @@ class NewsletterRequestValidationTests(unittest.TestCase):
         )
         for good_url in good_urls:
             req = NewsletterRequest.model_validate(
-                {
+                {"audience": "all",
                     "filters": {},
                     "text": "hi",
                     "use_buttons": "INLINE",
@@ -80,7 +80,7 @@ class NewsletterRequestValidationTests(unittest.TestCase):
     def test_inline_button_callback_data_byte_limit(self) -> None:
         # Ровно 64 ASCII-байта — на границе, валидно.
         ok = NewsletterRequest.model_validate(
-            {
+            {"audience": "all",
                 "filters": {},
                 "text": "hi",
                 "use_buttons": "INLINE",
@@ -91,7 +91,7 @@ class NewsletterRequestValidationTests(unittest.TestCase):
         # 65 ASCII-байт — за лимитом.
         with self.assertRaises(ValidationError):
             NewsletterRequest.model_validate(
-                {
+                {"audience": "all",
                     "filters": {},
                     "text": "hi",
                     "use_buttons": "INLINE",
@@ -102,7 +102,7 @@ class NewsletterRequestValidationTests(unittest.TestCase):
         # считаем именно БАЙТЫ — поэтому отклоняем.
         with self.assertRaises(ValidationError):
             NewsletterRequest.model_validate(
-                {
+                {"audience": "all",
                     "filters": {},
                     "text": "hi",
                     "use_buttons": "INLINE",
@@ -113,15 +113,15 @@ class NewsletterRequestValidationTests(unittest.TestCase):
     def test_buttons_require_use_buttons_and_vice_versa(self) -> None:
         with self.assertRaises(ValidationError):
             NewsletterRequest.model_validate(
-                {"filters": {}, "text": "hi", "buttons": [{"text": "x"}]}
+                {"audience": "all", "filters": {}, "text": "hi", "buttons": [{"text": "x"}]}
             )
         with self.assertRaises(ValidationError):
             NewsletterRequest.model_validate(
-                {"filters": {}, "text": "hi", "use_buttons": "INLINE"}
+                {"audience": "all", "filters": {}, "text": "hi", "use_buttons": "INLINE"}
             )
 
     def test_defaults(self) -> None:
-        req = NewsletterRequest.model_validate({"text": "hi"})
+        req = NewsletterRequest.model_validate({"audience": "all", "text": "hi"})
         self.assertIsNone(req.use_buttons)
         self.assertIsNone(req.buttons)
         self.assertIsNone(req.filters.search)
@@ -130,7 +130,7 @@ class NewsletterRequestValidationTests(unittest.TestCase):
 class BuildPayloadTests(unittest.TestCase):
     def test_payload_shape(self) -> None:
         req = NewsletterRequest.model_validate(
-            {
+            {"audience": "filter",
                 "filters": {"search": "ru", "field": "language_code"},
                 "text": "hello",
                 "use_buttons": "INLINE",
@@ -157,7 +157,7 @@ class BuildPayloadTests(unittest.TestCase):
         self.assertEqual(payload["chunk_total"], 1)
 
     def test_payload_no_buttons_no_file(self) -> None:
-        req = NewsletterRequest.model_validate({"text": "hello"})
+        req = NewsletterRequest.model_validate({"audience": "all", "text": "hello"})
         payload = build_newsletter_payload(
             chat_ids=[1],
             request=req,

@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
+from app.modules.rmq_module.services.consumer import RetryableRMQError
 from redis.asyncio import Redis, from_url
 
 if TYPE_CHECKING:
@@ -51,11 +52,11 @@ class IdempotencyStore:
         self._ttl: int = 172800
 
     async def connect(self, settings: "MainSettings") -> None:
-        """Подключается к Redis; при недоступности работает без дедупликации."""
+        """Подключается к Redis; при недоступности broadcast-доставка запрещена."""
         self._ttl = settings.newsletter_idempotency_ttl_seconds
         if not settings.redis_url:
             logger.warning(
-                "[idempotency] redis_url не задан — рассылка пойдёт без дедупа"
+                "[idempotency] redis_url не задан — broadcast недоступен"
             )
             return
         try:
@@ -64,7 +65,7 @@ class IdempotencyStore:
             logger.info("[idempotency] Redis подключён, дедуп рассылки активен")
         except Exception:
             logger.warning(
-                "[idempotency] Redis недоступен на старте — degrade (без дедупа)",
+                "[idempotency] Redis недоступен на старте — broadcast недоступен",
                 exc_info=True,
             )
             self._redis = None
@@ -79,9 +80,11 @@ class IdempotencyStore:
         self, broadcast_id: str | None, chat_id: int | str
     ) -> IdempotencyClaim | None:
         """Возвращает claim для отправки или ``None``, если адресат уже занят/готов."""
-        if broadcast_id is None or self._redis is None:
+        if broadcast_id is None:
             return IdempotencyClaim(key=None, token=None)
 
+        if self._redis is None:
+            raise RetryableRMQError("Broadcast dedup unavailable")
         key = f"{KEY_PREFIX}:{broadcast_id}:{chat_id}"
         token = f"processing:{uuid4()}"
         try:
@@ -89,13 +92,8 @@ class IdempotencyStore:
                 key, token, nx=True, ex=PROCESSING_TTL_SECONDS
             )
             return IdempotencyClaim(key=key, token=token) if was_set else None
-        except Exception:
-            logger.warning(
-                "[idempotency] ошибка Redis при claim chat_id=%s — degrade",
-                chat_id,
-                exc_info=True,
-            )
-            return IdempotencyClaim(key=None, token=None)
+        except Exception as exc:
+            raise RetryableRMQError("Broadcast dedup unavailable") from exc
 
     async def complete(self, claim: IdempotencyClaim) -> None:
         """Атомарно заменяет принадлежащий worker-у processing на долгий sent."""

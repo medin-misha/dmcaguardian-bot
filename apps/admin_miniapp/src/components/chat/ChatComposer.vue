@@ -5,6 +5,7 @@ import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseFileInput from '@/components/ui/BaseFileInput.vue'
 
 const props = defineProps({
+  uid: { type: Number, required: true },
   sending: { type: Boolean, default: false },
   disabled: { type: Boolean, default: false },
 })
@@ -17,7 +18,7 @@ function submit() {
   const body = text.value.trim()
   // Отправляем при наличии текста ИЛИ файла.
   if ((!body && !file.value) || props.sending || props.disabled) return
-  emit('send', { text: body, file: file.value })
+  emit('send', { uid: props.uid, text: body, file: file.value })
   text.value = ''
   file.value = null
 }

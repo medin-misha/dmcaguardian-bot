@@ -142,6 +142,8 @@ class OutboxPublisherRuntime:
                 .limit(settings.rabbitmq_outbox_batch_size)
                 .with_for_update(skip_locked=True)
             )
+            if not settings.broadcast_enabled:
+                statement = statement.where(OutboxMessage.event != "telegram.newsletter")
             messages = list((await session.scalars(statement)).all())
             locked_until = now + timedelta(seconds=settings.rabbitmq_outbox_lease_seconds)
             for message in messages:

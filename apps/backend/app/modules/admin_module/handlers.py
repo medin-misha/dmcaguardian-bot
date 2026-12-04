@@ -21,7 +21,7 @@ from .services.login_rate_limit import LoginRateLimiter, get_client_ip
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
-SessionDep = Annotated[AsyncSession, Depends(database.get_session)]
+SessionDep = Annotated[AsyncSession, Depends(database.get_session, scope="function")]
 CurrentAdminDep = Annotated[Admin, Depends(get_current_admin)]
 login_rate_limiter = LoginRateLimiter(
     attempts=settings.admin_login_rate_limit_attempts,
@@ -71,7 +71,7 @@ async def get_me(admin: CurrentAdminDep) -> Admin:
 async def list_admins(
     session: SessionDep,
     page: Annotated[int, Query(ge=1)] = 1,
-    limit: Annotated[int, Query(ge=1)] = 50,
+    limit: Annotated[int, Query(ge=1, le=500)] = 50,
 ) -> list[Admin]:
     return await list_admins_service(session=session, page=page, limit=limit)
 

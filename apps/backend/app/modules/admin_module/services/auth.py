@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 
 from fastapi import HTTPException, status
@@ -41,7 +42,7 @@ async def authenticate(
     admin = await get_admin_by_username(session, username)
     if admin is None or not admin.is_active:
         return None
-    if not verify_password(password, admin.hashed_password):
+    if not await asyncio.to_thread(verify_password, password, admin.hashed_password):
         return None
     return admin
 
@@ -57,7 +58,7 @@ async def create_admin(session: AsyncSession, data: AdminCreate) -> Admin:
 
     admin = Admin(
         username=data.username,
-        hashed_password=hash_password(data.password),
+        hashed_password=await asyncio.to_thread(hash_password, data.password),
         is_active=True,
     )
     session.add(admin)
@@ -95,7 +96,7 @@ async def update_admin(
         )
 
     if data.password is not None:
-        admin.hashed_password = hash_password(data.password)
+        admin.hashed_password = await asyncio.to_thread(hash_password, data.password)
     if data.is_active is not None:
         admin.is_active = data.is_active
 
@@ -134,15 +135,15 @@ async def bootstrap_admin() -> None:
         return
 
     async with database.sessionmaker() as session:
-        existing = await get_admin_by_username(session, settings.admin_username)
+        existing = await session.scalar(select(Admin.id).limit(1))
         if existing is not None:
-            logger.info("Bootstrap admin '%s' already exists.", settings.admin_username)
+            logger.info("Bootstrap skipped: admin table is not empty.")
             return
 
         session.add(
             Admin(
                 username=settings.admin_username,
-                hashed_password=hash_password(settings.admin_password),
+                hashed_password=await asyncio.to_thread(hash_password, settings.admin_password),
                 is_active=True,
             )
         )

@@ -1,6 +1,7 @@
 import hashlib
 import hmac
 import json
+import re
 import time
 from typing import Any
 from urllib.parse import parse_qsl
@@ -19,16 +20,19 @@ def parse_telegram_init_data(
     https://core.telegram.org/bots/webapps#validating-data-received-via-the-web-app
     """
     if not init_data or not bot_token:
-        return False
+        return None
 
     try:
         # Парсим query-строку в словарь
-        parsed_data = dict(parse_qsl(init_data, keep_blank_values=True))
+        pairs = parse_qsl(init_data, keep_blank_values=True, strict_parsing=True, max_num_fields=64)
+        parsed_data = dict(pairs)
+        if len(parsed_data) != len(pairs):
+            return None
     except Exception:
-        return False
+        return None
 
     if "hash" not in parsed_data:
-        return False
+        return None
 
     received_hash = parsed_data.pop("hash")
 
@@ -47,7 +51,7 @@ def parse_telegram_init_data(
         secret_key, data_check_string.encode("utf-8"), hashlib.sha256
     ).hexdigest()
 
-    if not hmac.compare_digest(computed_hash, received_hash):
+    if not re.fullmatch(r"[a-f0-9]{64}", received_hash) or not hmac.compare_digest(computed_hash, received_hash):
         return None
 
     try:
@@ -72,7 +76,7 @@ def parse_telegram_init_data(
 
 
 def validate_telegram_init_data(init_data: str, bot_token: str) -> bool:
-    """Проверяет подпись initData без ограничения срока жизни.
+    """Проверяет подпись initData со сроком жизни в один час.
 
     Оставлено для обратной совместимости. В HTTP-эндпоинтах следует использовать
     ``parse_telegram_init_data`` с конечным ``max_age_seconds``.
@@ -81,7 +85,7 @@ def validate_telegram_init_data(init_data: str, bot_token: str) -> bool:
         parse_telegram_init_data(
             init_data,
             bot_token,
-            max_age_seconds=2**63 - 1,
+            max_age_seconds=3600,
         )
         is not None
     )

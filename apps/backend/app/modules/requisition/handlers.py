@@ -24,7 +24,7 @@ from .services import (
 
 router = APIRouter(prefix="/requisitions", tags=["requisitions"])
 
-SessionDep = Annotated[AsyncSession, Depends(database.get_session)]
+SessionDep = Annotated[AsyncSession, Depends(database.get_session, scope="function")]
 
 public_requisition_rate_limiter = LoginRateLimiter(
     attempts=settings.public_requisition_rate_limit_attempts,
@@ -50,16 +50,21 @@ async def create_requisition(
     return await create_requisition_service(data=data, session=session)
 
 
+class PublicReceipt(BaseModel):
+    id: int
+    status: str
+
+
 class RequisitionPublicCreate(BaseModel):
-    type: str = Field("consultation", description="Тип заявки")
-    name: str = Field(..., description="Имя клиента")
-    phone: str = Field(..., description="Телефон клиента")
-    description: str | None = Field(None, description="Описание проблемы")
+    type: str = Field("consultation", max_length=64, description="Тип заявки")
+    name: str = Field(..., max_length=256, description="Имя клиента")
+    phone: str = Field(..., max_length=64, description="Телефон клиента")
+    description: str | None = Field(None, max_length=4096, description="Описание проблемы")
 
 
 @router.post(
     "/public",
-    response_model=RequisitionRead,
+    response_model=PublicReceipt,
     status_code=status.HTTP_201_CREATED,
 )
 async def create_public_requisition(
@@ -132,7 +137,7 @@ async def list_requisitions(
         default=None, alias="type", description="Фильтр по типу продукта"
     ),
     page: Annotated[int, Query(ge=1)] = 1,
-    limit: Annotated[int, Query(ge=1)] = 10,
+    limit: Annotated[int, Query(ge=1, le=500)] = 10,
     search: str | None = None,
 ) -> list[Requisition]:
     """Получение списка заявок с пагинацией и фильтрами.

@@ -17,7 +17,7 @@ This repository is a modular FastAPI backend template designed for high performa
 - **Web Framework**: FastAPI, Pydantic v2 (validation), Pydantic Settings (configuration).
 - **Database**: PostgreSQL, async SQLAlchemy 2.0 (asyncpg driver).
 - **Migrations**: Alembic (configured for async connection).
-- **Storage**: S3-compatible storage (MinIO / AWS S3) via `aiobotocore`.
+- **Storage**: S3-compatible storage (SeaweedFS / AWS S3) via `aiobotocore`.
 - **Message Broker**: RabbitMQ (AMQP) via `aio-pika`.
 
 ---
@@ -46,7 +46,7 @@ fastapi_template/
 │   └── modules/              # Built-in and feature business modules
 │       ├── system/           # Core database model class, generic CRUD, & health checks
 │       ├── rmq_module/       # RabbitMQ publisher, consumer registry & lifecycle
-│       └── file_module/      # S3/MinIO file storage & PostgreSQL metadata sync
+│       └── file_module/      # S3/SeaweedFS file storage & PostgreSQL metadata sync
 ├── main.py                   # Main FastAPI entry point
 ├── pyproject.toml            # Project metadata & dependencies
 └── uv.lock                   # Lockfile for dependency tree
@@ -83,7 +83,7 @@ Provides core model architecture and database patterns:
 
 ### 2. File Module (`app/modules/file_module`)
 Handles file storage pipeline:
-- **S3 Storage Client** (`S3Client` in `services/s3_client.py`): Asynchronously streams files directly to S3-compatible buckets (MinIO) using `SpooledTemporaryFile` to prevent high memory allocation. Filenames are randomized via UUID.
+- **S3 Storage Client** (`S3Client` in `services/s3_client.py`): Asynchronously streams files directly to S3-compatible buckets (SeaweedFS) using `SpooledTemporaryFile` to prevent high memory allocation. Filenames are randomized via UUID.
 - **Metadata Management**: Stores file metadata (original filename, public link, comment) in the `files` PostgreSQL table.
 - **API Endpoints**:
   - `POST /api/files/` — Uploads a file. If the PostgreSQL transaction fails, the file is automatically purged from the S3 bucket to prevent orphaned objects.

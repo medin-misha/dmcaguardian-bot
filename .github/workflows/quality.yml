@@ -18,9 +18,9 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
-      - run: uv sync --dev
-      - run: uv run ruff check .
-      - run: uv run pytest -q
+      - run: uv sync --frozen --dev
+      - run: uv run --frozen ruff check .
+      - run: uv run --frozen pytest -q
 
   frontend:
     runs-on: ubuntu-latest
@@ -41,3 +41,16 @@ jobs:
       - if: matrix.app == 'admin_miniapp'
         run: npm test
       - run: npm run build
+
+  isolated-storage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-docker-action@v4
+        with:
+          rootless: true
+          set-host: true
+      - run: |
+          docker info --format '{{json .SecurityOptions}}' | grep -q rootless
+          bash infra/tests/release.sh

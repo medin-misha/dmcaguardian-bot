@@ -13,6 +13,7 @@ import logging
 from aiogram.types import FSInputFile, Message
 
 from app.core import settings
+from app.core.guide import approved_guide
 from app.modules.business.keyboards import get_contact_keyboard
 from app.modules.business.messages import get_messages
 
@@ -37,6 +38,11 @@ _MESSAGES = get_messages()
 async def run_start_funnel(message: Message) -> None:
     """Проводит агентство по стартовой цепочке: текст → PDF → видео с кнопками."""
 
+    guide = settings.business_guide_path
+    if not await asyncio.to_thread(approved_guide, guide):
+        await message.answer("Если ситуация острая или сливов много — нажмите «Написать» или оставьте заявку: коротко опишите, что происходит, приложите ссылки/домены.", reply_markup=get_contact_keyboard())
+        await _mark_business_start(message)
+        return
     await message.answer(_MESSAGES["welcome"])
 
     await asyncio.sleep(_GUIDE_DELAY_SECONDS)
@@ -52,7 +58,7 @@ async def _send_guide(message: Message) -> None:
     """Отправляет PDF-гайд; отсутствие файла логируется, но не роняет цепочку."""
 
     guide_path = settings.business_guide_path
-    if not guide_path.is_file():
+    if not guide_path or not guide_path.is_file():
         logger.error("Business guide is missing: %s", guide_path)
         return
 

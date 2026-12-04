@@ -10,8 +10,12 @@
 # приложение поверх неконсистентной схемы (безопасное поведение).
 set -e
 
+[ "$1" = uvicorn ] || exec "$@"
 echo "[entrypoint] Ожидание готовности базы данных..."
 python /app/scripts/wait_for_db.py
+
+echo "[entrypoint] Ожидание готовности S3..."
+python /app/scripts/wait_for_s3.py
 
 echo "[entrypoint] Применение миграций Alembic (upgrade head)..."
 alembic upgrade head

@@ -65,6 +65,7 @@ async def _store_file(session: AsyncSession, file: UploadFile) -> File:
         filename=filename,
         content_type=file.content_type or "application/octet-stream",
     )
+    session.info.setdefault("uploaded_links", []).append(link)
     try:
         return await CRUD.create(
             FileCreate(link=link, name=filename, note=None), File, session

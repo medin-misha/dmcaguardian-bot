@@ -38,8 +38,7 @@ they must never break the /start UX.
   the bot stores nothing locally.
 - `guide_caption` and `video_caption` must stay within Telegram's 1024-char
   caption limit (guarded by `tests/test_business_funnel.py`).
-- Asset paths come from `BUSINESS_GUIDE_PATH`/`BUSINESS_VIDEO_PATH`; defaults
-  currently reuse the persona assets until agency-specific files are added to
-  `assets/`.
 - `/start` routing lives in the system module: payload `business` comes here,
   everything else (empty payload, `source_*`) goes to the `persona` funnel.
+
+Release: guide path defaults to None. Only an explicitly approved PDF is delivered. Without it, the funnel sends neutral contact/application buttons and records state; no guide promise or video caption. The legacy training asset is never an approved guide.

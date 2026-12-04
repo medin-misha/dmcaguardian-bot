@@ -23,8 +23,9 @@ const profile = reactive({ full_name: '', phone: '', email: '' })
 const stats = reactive({ source: '' })
 
 async function save() {
-  if (!form.telegram_id) {
-    error.value = 'telegram_id обязателен'
+  const id = Number(form.telegram_id)
+  if (!/^[0-9]{1,16}$/.test(form.telegram_id) || !Number.isSafeInteger(id) || id <= 0 || id >= 2 ** 52) {
+    error.value = 'Введите положительный числовой ID пользователя Telegram'
     return
   }
   saving.value = true
@@ -33,7 +34,7 @@ async function save() {
     // Композитный POST /telegram/users: telegram_user + опц. profile/stats.
     const payload = {
       telegram_user: {
-        telegram_id: Number(form.telegram_id),
+        telegram_id: id,
         username: form.username || null,
         first_name: form.first_name || null,
         last_name: form.last_name || null,

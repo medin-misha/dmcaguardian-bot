@@ -1,5 +1,4 @@
 import logging
-import traceback
 from typing import Type, TypeVar
 from fastapi import HTTPException, status
 from sqlalchemy.exc import (
@@ -45,16 +44,7 @@ class DBErrorHandler:
 
     @staticmethod
     def _build_detail(err: Exception, detail: str) -> str | dict[str, str]:
-        if not settings.debug:
-            return detail
-
-        return {
-            "message": detail,
-            "error_type": err.__class__.__name__,
-            "traceback": "".join(
-                traceback.format_exception(type(err), err, err.__traceback__)
-            ),
-        }
+        return detail
 
     @staticmethod
     def handle(err: Exception, model: Type[ModelT], action: str = "processing") -> None:

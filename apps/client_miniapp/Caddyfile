@@ -8,6 +8,9 @@
 		path /api/requisitions/public
 	}
 	handle @public_requisition {
+		request_body {
+			max_size 32KiB
+		}
 		reverse_proxy backend:8000
 	}
 

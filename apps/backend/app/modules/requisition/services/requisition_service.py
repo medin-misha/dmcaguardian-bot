@@ -6,7 +6,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.rmq_module import rmq_publisher
+from app.modules.rmq_module import enqueue_outbox_message
 from app.modules.system import CRUD
 from app.modules.telegram_module.models import TelegramUser
 
@@ -81,27 +81,15 @@ async def create_requisition(
         "created_at": created_at_val.isoformat(),
     }
 
-    try:
-        await rmq_publisher.publish(
-            event=ADMIN_REQ_EVENT,
-            payload=event_payload,
-            queue_name=ADMIN_REQ_QUEUE,
-            routing_key=ADMIN_REQ_QUEUE,
-            exchange_name=ADMIN_REQ_EXCHANGE,
-            exchange_type=ADMIN_REQ_EXCHANGE_TYPE,
-        )
-        logger.info(
-            "Опубликовано сообщение о новой заявке id=%s в RabbitMQ",
-            requisition.id,
-        )
-    except Exception as exc:
-        # Ошибка публикации прерывает транзакцию, чтобы избежать рассинхронизации
-        logger.error(
-            "Ошибка публикации новой заявки id=%s в RabbitMQ: %s",
-            requisition.id,
-            exc,
-        )
-        raise
+    await enqueue_outbox_message(
+        session,
+        event=ADMIN_REQ_EVENT,
+        payload=event_payload,
+        queue_name=ADMIN_REQ_QUEUE,
+        routing_key=ADMIN_REQ_QUEUE,
+        exchange_name=ADMIN_REQ_EXCHANGE,
+        exchange_type=ADMIN_REQ_EXCHANGE_TYPE,
+    )
 
     # Если заявка пришла из Mini App, отправляем мгновенное уведомление в бот
     if data.payload.get("source") == "miniapp":
@@ -115,26 +103,15 @@ async def create_requisition(
             "file_id": None,
         }
         
-        try:
-            await rmq_publisher.publish(
-                event=NOTIFICATION_EVENT,
-                payload=notification_payload,
-                queue_name=NOTIFICATION_QUEUE,
-                routing_key=NOTIFICATION_QUEUE,
-                exchange_name=NOTIFICATION_EXCHANGE,
-                exchange_type=NOTIFICATION_EXCHANGE_TYPE,
-            )
-            logger.info(
-                "Опубликовано уведомление пользователю telegram_id=%s о создании заявки из Mini App",
-                user.telegram_id,
-            )
-        except Exception as exc:
-            # Ошибка отправки уведомления пользователю не должна ломать создание заявки
-            logger.warning(
-                "Не удалось отправить уведомление о создании заявки id=%s: %s",
-                requisition.id,
-                exc,
-            )
+        await enqueue_outbox_message(
+            session,
+            event=NOTIFICATION_EVENT,
+            payload=notification_payload,
+            queue_name=NOTIFICATION_QUEUE,
+            routing_key=NOTIFICATION_QUEUE,
+            exchange_name=NOTIFICATION_EXCHANGE,
+            exchange_type=NOTIFICATION_EXCHANGE_TYPE,
+        )
 
     return requisition
 
@@ -218,26 +195,14 @@ async def update_requisition_status(
         "file_id": None,
     }
 
-    try:
-        await rmq_publisher.publish(
-            event=NOTIFICATION_EVENT,
-            payload=notification_payload,
-            queue_name=NOTIFICATION_QUEUE,
-            routing_key=NOTIFICATION_QUEUE,
-            exchange_name=NOTIFICATION_EXCHANGE,
-            exchange_type=NOTIFICATION_EXCHANGE_TYPE,
-        )
-        logger.info(
-            "Опубликовано уведомление пользователю telegram_id=%s об изменении статуса заявки id=%s",
-            telegram_id,
-            requisition.id,
-        )
-    except Exception as exc:
-        logger.error(
-            "Ошибка публикации уведомления об изменении статуса заявки id=%s: %s",
-            requisition.id,
-            exc,
-        )
-        raise
+    await enqueue_outbox_message(
+        session,
+        event=NOTIFICATION_EVENT,
+        payload=notification_payload,
+        queue_name=NOTIFICATION_QUEUE,
+        routing_key=NOTIFICATION_QUEUE,
+        exchange_name=NOTIFICATION_EXCHANGE,
+        exchange_type=NOTIFICATION_EXCHANGE_TYPE,
+    )
 
     return requisition

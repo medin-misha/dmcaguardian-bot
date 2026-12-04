@@ -6,7 +6,7 @@
 
 Key responsibilities:
 - Managing file metadata in the PostgreSQL database using the `File` model.
-- Managing raw file assets in S3-compatible storage (MinIO) via the `S3Client`.
+- Managing raw file assets in S3-compatible storage (SeaweedFS) via the `S3Client`.
 - Exposing HTTP upload, download, and delete API endpoints.
 
 This module depends heavily on `app.modules.system` and reuse its shared database and error-handling utilities instead of implementing them locally.
@@ -37,7 +37,7 @@ The module owns a single model:
 
 Key architectural concepts:
 - In the S3 bucket, files are saved using a unique generated key: `<uuid4_hex>.<extension>`.
-- `File.link` stores the full public URL of the object inside the S3 bucket.
+- `File.link` stores the full internal URL of the object inside the S3 bucket.
 - `File.name` stores the original human-readable filename (supporting Russian/Cyrillic and special characters).
 - `File.note` stores an optional user-provided note.
 
@@ -66,15 +66,15 @@ Defines Pydantic DTO validation schemas.
 Defines the asynchronous object storage connector.
 - **S3 Client**: `services/s3_client.py`
   - `S3Client` — Class exposing four asynchronous methods: `create`, `read`, `stream`, `delete`.
-  - `create(file_obj: BinaryIO, filename: str, content_type: str) → str` — Streams a file directly to the S3 bucket using `aiobotocore` without loading the entire payload into server memory. File size is determined via `seek` and `tell` on the file-like object. Returns the public link.
+  - `create(file_obj: BinaryIO, filename: str, content_type: str) → str` — Streams a file directly to the S3 bucket using `aiobotocore` without loading the entire payload into server memory. File size is determined via `seek` and `tell` on the file-like object. Returns the internal link.
   - `read(link: str) → bytes` — Downloads file contents from the S3 bucket by its URL. Returns raw bytes.
   - `stream(link: str, chunk_size: int) → AsyncGenerator[bytes, None]` — Asynchronously streams chunks of a file from the S3 bucket without full buffering in memory.
   - `delete(link: str) → None` — Deletes the file from the S3 bucket by its URL.
-  - `_scheme` — Property returning `"https"` or `"http"` based on `settings.minio_secure`.
-  - `_key_from_link(link: str) → str` — Extracts the S3 object key from a full public bucket URL.
+  - `_scheme` — Property returning `"https"` or `"http"` based on `settings.s3_secure`.
+  - `_key_from_link(link: str) → str` — Extracts the S3 object key from a full internal bucket URL.
   - `s3_client` — Instantiated singleton of `S3Client` to be imported in handlers.
 
-All connection parameters are read from `app.core.config.settings`: `minio_endpoint`, `minio_access_key`, `minio_secret_key`, `minio_bucket`, and `minio_secure`. 
+All connection parameters are read from `app.core.config.settings`: `s3_endpoint`, `s3_access_key`, `s3_secret_key`, `s3_bucket`, and `s3_secure`.
 
 The client instantiates a new `aiobotocore` session and client for each call inside an `async with self._client()` context. Do not cache the client across calls since connection pooling is managed internally by botocore.
 
@@ -143,3 +143,5 @@ Prohibited updates:
 - When modifying exported primitives, update exports inside `file_module/__init__.py` and the general `app/modules/__init__.py` container.
 - When modifying the public behavior of `S3Client` or handlers, update both `README.md` and this file.
 - The `_key_from_link` parser relies on the URL structure `http(s)://{endpoint}/{bucket}/{key}`. If the S3 storage domain format changes, this helper must be updated.
+
+Release contract: download opens the object before HTTP success. Only raw single keys, bucket-prefixed keys and expected current/legacy bucket URLs are accepted; the DB link never selects the network origin. The session commits before the response; a committed File deletion schedules best-effort object cleanup. Upload rollback reconciles only fresh keys created by that request. If object storage is unavailable during cleanup, investigate orphaned objects without deleting live File references.

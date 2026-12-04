@@ -1,4 +1,5 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
+from app.modules.admin_module.dependencies import require_admin
 
 from app.core import settings
 from app.modules.system.handlers import router as system_router
@@ -22,7 +23,7 @@ router = APIRouter(prefix="/api")
 
 # Built-in infrastructure and feature routers live here.
 router.include_router(system_router)
-router.include_router(rmq_router)
+router.include_router(rmq_router, dependencies=[Depends(require_admin)])
 router.include_router(file_router)
 
 # auth / администраторы
@@ -31,7 +32,7 @@ router.include_router(admin_router)
 # taskiq debug router is opt-in: only wired when debug mode and the dedicated
 # flag are enabled, mirroring the rmq debug endpoints policy.
 if taskiq_settings.debug and taskiq_settings.debug_endpoints_enabled:
-    router.include_router(taskiq_router)
+    router.include_router(taskiq_router, dependencies=[Depends(require_admin)])
 
 # telegram modules
 router.include_router(tg_router)
@@ -44,4 +45,4 @@ router.include_router(requisition_router)
 
 # telegram notification test router is registered if debug is True and the router is available
 if settings.debug and tg_notif_router is not None:
-    router.include_router(tg_notif_router)
+    router.include_router(tg_notif_router, dependencies=[Depends(require_admin)])

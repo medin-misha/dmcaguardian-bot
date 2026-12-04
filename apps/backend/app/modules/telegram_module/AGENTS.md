@@ -420,3 +420,7 @@ Runtime requirements: `taskiq_enabled=true` + the `backend_worker` and
 `LabelScheduleSource` (added in `taskiq_module/scheduler.py`) to pick up the
 decorator-declared cron. Settings: `drip_enabled`, `drip_timezone` (validated
 `ZoneInfo` name), `drip_catchup_seconds`.
+
+Registration (single or bulk) accepts only a positive JSON integer Telegram user ID
+of at most 52 bits; no booleans, strings or group IDs. Reads remain compatible with
+legacy rows; invalid destinations are held by the transactional notification consumer.

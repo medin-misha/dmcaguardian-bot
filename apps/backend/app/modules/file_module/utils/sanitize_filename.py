@@ -32,4 +32,4 @@ def sanitize_filename(filename: str | None) -> str:
     if not filename or filename in (".", ".."):
         return "unnamed"
 
-    return filename
+    return filename[:512]

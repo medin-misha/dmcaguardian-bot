@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from .user_profile import UserProfileRead, UserProfileRegister
 from .user_stats import UserStatsRead, UserStatsRegister
@@ -16,7 +16,7 @@ class TelegramUserBase(BaseModel):
 
 
 class TelegramUserCreate(TelegramUserBase):
-    pass
+    telegram_id: int = Field(strict=True, gt=0, lt=2**52)
 
 
 class TelegramUserRegister(BaseModel):
@@ -37,7 +37,7 @@ class TelegramUserLogin(BaseModel):
 
 
 class TelegramUserPatch(BaseModel):
-    telegram_id: int | None = None
+    model_config = ConfigDict(extra="forbid")
     username: str | None = None
     first_name: str | None = None
     last_name: str | None = None

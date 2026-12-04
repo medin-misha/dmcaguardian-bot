@@ -2,6 +2,9 @@
 
 import os
 import unittest
+import tempfile
+from pathlib import Path
+from app.core import settings
 from unittest.mock import AsyncMock, MagicMock, patch
 
 # Настройки процесса читаются на импорте модулей; тестам живой токен не нужен.
@@ -42,7 +45,14 @@ class PersonaFunnelTests(unittest.IsolatedAsyncioTestCase):
         backend_client = MagicMock()
         backend_client.set_user_state = AsyncMock()
 
+        with tempfile.TemporaryDirectory() as directory:
+            guide = Path(directory) / "approved.pdf"
+            guide.write_bytes(b"%PDF-synthetic")
+            await self._assert_chain(message, backend_client, guide)
+
+    async def _assert_chain(self, message, backend_client, guide):
         with (
+            patch.object(settings, "persona_guide_path", guide),
             patch("app.modules.persona.service.asyncio.sleep", AsyncMock()),
             patch(
                 "app.modules.system.client.get_backend_client",

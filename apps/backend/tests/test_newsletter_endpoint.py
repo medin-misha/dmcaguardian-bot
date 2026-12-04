@@ -7,8 +7,8 @@ from app.modules.telegram_module import handlers
 class NewsletterEndpointTests(unittest.IsolatedAsyncioTestCase):
     async def test_handler_parses_payload_and_delegates(self) -> None:
         session = MagicMock()
-        payload = '{"filters": {}, "text": "hi"}'
-        with patch.object(
+        payload = '{"audience":"all", "filters": {}, "text": "hi"}'
+        with patch.object(handlers.settings, "broadcast_enabled", True), patch.object(
             handlers,
             "send_newsletter_service",
             AsyncMock(return_value={"status": "queued", "recipients": 7}),

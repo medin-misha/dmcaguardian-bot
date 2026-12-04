@@ -84,6 +84,7 @@ class UploadEndpointLimitTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_newsletter_is_rejected_before_service(self) -> None:
         with (
+            patch.object(telegram_handlers.settings, "broadcast_enabled", True),
             patch.object(
                 telegram_handlers.settings, "newsletter_upload_max_size_bytes", 3
             ),
@@ -94,7 +95,7 @@ class UploadEndpointLimitTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(HTTPException) as raised:
                 await telegram_handlers.send_newsletter(
                     session=MagicMock(),
-                    payload='{"filters": {}, "text": "hi"}',
+                    payload='{"audience":"all", "filters": {}, "text": "hi"}',
                     file=upload(),
                 )
 

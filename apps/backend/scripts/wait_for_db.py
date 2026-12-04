@@ -36,16 +36,16 @@ async def wait() -> None:
     # asyncpg.connect не понимает SQLAlchemy-диалект '+asyncpg' в схеме URL.
     dsn = raw_url.replace("+asyncpg", "", 1)
 
-    last_err: Exception | None = None
+    last_err: str | None = None
     for attempt in range(1, RETRIES + 1):
         try:
-            conn = await asyncpg.connect(dsn)
+            conn = await asyncpg.connect(dsn, timeout=3)
             await conn.close()
             print(f"wait_for_db: БД готова (попытка {attempt})")
             return
         except Exception as err:  # OSError, asyncpg.*Error и пр.
-            last_err = err
-            print(f"wait_for_db: БД ещё не готова (попытка {attempt}/{RETRIES}): {err}")
+            last_err = type(err).__name__
+            print(f"wait_for_db: БД ещё не готова (попытка {attempt}/{RETRIES}): {last_err}")
             await asyncio.sleep(DELAY)
 
     print(

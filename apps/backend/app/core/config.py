@@ -1,7 +1,9 @@
 from pathlib import Path
 from typing import Any
 
-from pydantic import Field, field_validator
+from urllib.parse import quote
+
+from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
@@ -13,11 +15,14 @@ class MainSettings(BaseSettings):
         env_file_encoding="utf-8",
         case_sensitive=True,
         extra="ignore",
+        hide_input_in_errors=True,
+        env_ignore_empty=True,
     )
 
     # Project
     project_name: str = "Fast API Template"
-    debug: bool
+    process_role: str = "api"
+    debug: bool = False
 
     # CORS
     cors_origins: Any = ["*"]
@@ -65,11 +70,11 @@ class MainSettings(BaseSettings):
     rabbitmq_debug_endpoints_enabled: bool = False
 
     # Storage
-    minio_endpoint: str
-    minio_access_key: str
-    minio_secret_key: str
-    minio_bucket: str
-    minio_secure: bool = False
+    s3_endpoint: str = "s3-proxy:8333"
+    s3_access_key: str = Field(default="", validation_alias=AliasChoices("s3_access_key", "minio_access_key"))
+    s3_secret_key: str = Field(default="", validation_alias=AliasChoices("s3_secret_key", "minio_secret_key"))
+    s3_bucket: str = Field(default="", validation_alias=AliasChoices("s3_bucket", "minio_bucket"))
+    s3_secure: bool = Field(default=False, validation_alias=AliasChoices("s3_secure", "minio_secure"))
     # Лимиты проверяются по фактическому размеру уже принятого multipart-файла.
     file_upload_max_size_bytes: int = Field(default=20 * 1024 * 1024, ge=1)
     chat_upload_max_size_bytes: int = Field(default=20 * 1024 * 1024, ge=1)
@@ -94,7 +99,8 @@ class MainSettings(BaseSettings):
 
     # Drip newsletters (капельные рассылки по состоянию пользователя).
     # Требуют taskiq_enabled=true и запущенных процессов worker + scheduler.
-    drip_enabled: bool = True
+    broadcast_enabled: bool = False
+    drip_enabled: bool = False
     # Единый часовой пояс, в котором трактуется send_time правил рассылки.
     drip_timezone: str = "Europe/Kyiv"
     # Окно «догона»: насколько поздно после due-времени ещё можно отправить
@@ -114,7 +120,7 @@ class MainSettings(BaseSettings):
     admin_username: str | None = None
     admin_password: str | None = None
     # Секрет для подписи JWT. Обязателен; генерируется случайно и хранится в .env.
-    jwt_secret_key: str
+    jwt_secret_key: str = ""
     jwt_algorithm: str = "HS256"
     # TTL access-токена в минутах (по умолчанию 12 часов).
     jwt_access_token_expire_minutes: int = Field(default=720, ge=1)
@@ -149,6 +155,34 @@ class MainSettings(BaseSettings):
             return [item.strip() for item in v.split(",") if item.strip()]
         return v
 
+    @model_validator(mode="after")
+    def validate_release_settings(self):
+        import re
+
+        from sqlalchemy.engine import make_url
+        try:
+            url = make_url(self.database_url)
+            valid_db = url.drivername == "postgresql+asyncpg" and bool(url.database)
+        except Exception:
+            valid_db = False
+        if not valid_db:
+            raise ValueError("Invalid database_url")
+        if not re.fullmatch(r"[a-zA-Z0-9.-]+(:[0-9]{1,5})?", self.s3_endpoint) or self.s3_endpoint.split(":")[0] == "minio":
+            raise ValueError("Invalid s3_endpoint; specify the S3 proxy, not legacy MinIO")
+        if self.process_role == "task":
+            return self
+        if not self.s3_bucket:
+            raise ValueError("Set s3_bucket")
+        for name, minimum in (("jwt_secret_key", 32), ("service_token", 32), ("s3_access_key", 8), ("s3_secret_key", 24), ("admin_password", 12)):
+            value = getattr(self, name)
+            if name == "admin_password" and value is None:
+                continue
+            if not value or len(value.strip()) < minimum or len(set(value)) < 5 or value.lower().startswith(("change-me", "replace-", "your-")):
+                raise ValueError(f"Set a unique random {name}")
+        if self.admin_password and len(self.admin_password.encode()) > 72:
+            raise ValueError("admin_password exceeds bcrypt byte limit")
+        return self
+
     @property
     def redis_url(self) -> str | None:
         """Строка подключения к Redis, собранная из единого redis_password.
@@ -158,7 +192,7 @@ class MainSettings(BaseSettings):
         if not self.redis_password:
             return None
         return (
-            f"redis://:{self.redis_password}@"
+            f"redis://:{quote(self.redis_password, safe='')}@"
             f"{self.redis_host}:{self.redis_port}/{self.redis_db}"
         )
 

@@ -4,7 +4,7 @@
 
 Модуль используется как единая точка для:
 
-- загрузки файлов в S3-совместимое хранилище (MinIO);
+- загрузки файлов в S3-совместимое хранилище (SeaweedFS);
 - хранения метаданных файла в базе данных в модели `File`;
 - скачивания файла через API с сохранением оригинального имени, включая кириллические;
 - удаления файла из хранилища и записи из базы одной операцией.
@@ -93,11 +93,11 @@ from app.modules.system import Base, TimestampMixin, CRUD
 
 Клиент берёт все параметры подключения из `app.core.config.settings`:
 
-- `minio_endpoint`
-- `minio_access_key`
-- `minio_secret_key`
-- `minio_bucket`
-- `minio_secure`
+- `s3_endpoint`
+- `s3_access_key`
+- `s3_secret_key`
+- `s3_bucket`
+- `s3_secure`
 
 В модуле доступен готовый синглтон:
 
@@ -193,3 +193,5 @@ from app.modules.file_module import File
 - если меняется экспорт, обновляйте `file_module/__init__.py` и `app/modules/__init__.py`;
 - если меняется поведение `S3Client`, обновляйте и `README.md`, и `AGENTS.md`;
 - `Content-Type` при скачивании определяется по `name`, а не по `link`, поэтому важно сохранять имя файла с расширением.
+
+Release contract: download opens the object before HTTP success. Only raw single keys, bucket-prefixed keys and expected current/legacy bucket URLs are accepted; the DB link never selects the network origin. The session commits before the response; a committed File deletion schedules best-effort object cleanup. Upload rollback reconciles only fresh keys created by that request. If object storage is unavailable during cleanup, investigate orphaned objects without deleting live File references.

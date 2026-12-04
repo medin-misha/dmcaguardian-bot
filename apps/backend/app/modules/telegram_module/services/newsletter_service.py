@@ -71,6 +71,7 @@ async def send_newsletter(
             filename=filename,
             content_type=file.content_type or "application/octet-stream",
         )
+        session.info.setdefault("uploaded_links", []).append(link)
         try:
             record = await CRUD.create(
                 data=FileCreate(link=link, name=filename, note=None),

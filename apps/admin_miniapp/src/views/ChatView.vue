@@ -23,8 +23,8 @@ watch(search, (value) => {
 })
 
 // Composer отдаёт { text, file } — разворачиваем в сигнатуру стора.
-function onSend({ text, file }) {
-  store.sendReply(text, file)
+function onSend({ uid, text, file }) {
+  store.sendReply(uid, text, file)
 }
 
 // Заголовок активного диалога для шапки правой панели.
@@ -87,7 +87,7 @@ onUnmounted(() => {
         <template v-if="activeUid != null">
           <header class="chat__header">{{ activeTitle() }}</header>
           <ChatThread :messages="messages" :loading="loadingThread" />
-          <ChatComposer :sending="sending" @send="onSend" />
+          <ChatComposer :key="activeUid" :uid="activeUid" :disabled="loadingThread" :sending="sending" @send="onSend" />
         </template>
         <div v-else class="chat__placeholder">Выберите диалог слева</div>
       </section>

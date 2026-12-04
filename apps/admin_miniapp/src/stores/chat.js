@@ -20,6 +20,8 @@ export const useChatStore = defineStore('chat', {
     // Хэндлы setInterval и guard от наложения запросов (нереактивные по смыслу).
     _listTimer: null,
     _threadTimer: null,
+    _generation: 0,
+    _intent: 0,
     _inFlight: false,
   }),
 
@@ -71,10 +73,12 @@ export const useChatStore = defineStore('chat', {
     },
 
     async initializeAndOpenConversation(uid) {
+      const intent = ++this._intent
       if (!this.conversations.length && !this.loadingList) {
         await this.fetchConversations()
       }
 
+      if (intent !== this._intent) return
       let conv = this.conversations.find((c) => c.telegram_user_id === uid)
       if (conv) {
         await this.openConversation(uid)
@@ -83,7 +87,7 @@ export const useChatStore = defineStore('chat', {
 
       try {
         const user = await usersApi.get(uid)
-        if (user) {
+        if (user && intent === this._intent) {
           conv = {
             telegram_user_id: user.id,
             telegram_id: user.telegram_id,
@@ -104,7 +108,11 @@ export const useChatStore = defineStore('chat', {
     },
 
     async openConversation(uid) {
+      ++this._intent
       if (this.activeUid === uid) return
+      const generation = ++this._generation
+      this._inFlight = false
+      this.sending = false
       // Переключаем диалог: гасим polling предыдущего треда, чтобы интервалы
       // не накапливались.
       this.stopThreadPolling()
@@ -112,17 +120,21 @@ export const useChatStore = defineStore('chat', {
       this.messages = []
       this.loadingThread = true
       try {
-        this.messages = await chatApi.getMessages(uid, { limit: 50 })
+        const rows = await chatApi.getMessages(uid, { limit: 50 })
+        if (generation !== this._generation) return
+        this.messages = rows
         await this.markRead(uid)
       } catch (err) {
-        this.error = extractError(err)
+        if (generation === this._generation) this.error = extractError(err)
       } finally {
-        this.loadingThread = false
+        if (generation === this._generation) this.loadingThread = false
       }
-      this.startThreadPolling()
+      if (generation === this._generation) this.startThreadPolling()
     },
 
     closeConversation() {
+      ++this._generation
+      ++this._intent
       this.stopThreadPolling()
       this.activeUid = null
       this.messages = []
@@ -133,13 +145,14 @@ export const useChatStore = defineStore('chat', {
       if (this._inFlight) return // не допускаем наложения опросов
       this._inFlight = true
       const uid = this.activeUid
+      const generation = this._generation
       try {
         if (incremental) {
           const fresh = await chatApi.getMessages(uid, {
             after_id: this.lastMessageId ?? 0,
             limit: 100,
           })
-          if (uid !== this.activeUid) return // диалог переключили за время запроса
+          if (generation !== this._generation) return // диалог переключили за время запроса
           if (fresh.length) {
             const known = new Set(this.messages.map((m) => m.id))
             const toAdd = fresh.filter((m) => !known.has(m.id))
@@ -151,17 +164,18 @@ export const useChatStore = defineStore('chat', {
           }
         } else {
           const data = await chatApi.getMessages(uid, { limit: 50 })
-          if (uid === this.activeUid) this.messages = data
+          if (generation === this._generation) this.messages = data
         }
       } catch (err) {
-        this.error = extractError(err)
+        if (generation === this._generation) this.error = extractError(err)
       } finally {
-        this._inFlight = false
+        if (generation === this._generation) this._inFlight = false
       }
     },
 
-    async sendReply(text, file = null) {
-      const uid = this.activeUid
+    async sendReply(uid, text, file = null) {
+      const generation = this._generation
+      if (uid !== this.activeUid || this.loadingThread || this.sending) return
       const body = (text ?? '').trim()
       // Нужен текст ИЛИ вложение.
       if (uid == null || (!body && !file)) return
@@ -169,13 +183,13 @@ export const useChatStore = defineStore('chat', {
       this.error = null
       try {
         const msg = await chatApi.reply(uid, { text: body || null, file })
-        if (uid === this.activeUid) this.messages.push(msg)
+        if (generation === this._generation) this.messages.push(msg)
         // Обновляем превью/порядок диалога в списке.
         await this.fetchConversations()
       } catch (err) {
-        this.error = extractError(err)
+        if (generation === this._generation) this.error = extractError(err)
       } finally {
-        this.sending = false
+        if (generation === this._generation) this.sending = false
       }
     },
 

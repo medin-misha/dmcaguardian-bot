@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 from fastapi import HTTPException
 
-from app.modules.rmq_module import rmq_publisher
+from app.modules.requisition.services import requisition_service
 from app.modules.system import CRUD
 from app.modules.telegram_module.models import TelegramUser
 from app.modules.requisition.models import Requisition
@@ -66,7 +66,7 @@ class RequisitionServiceTests(unittest.IsolatedAsyncioTestCase):
         session.flush = mock_flush
         session.refresh = AsyncMock()
 
-        with patch.object(rmq_publisher, "publish", AsyncMock()) as publish:
+        with patch.object(requisition_service, "enqueue_outbox_message", AsyncMock()) as publish:
             requisition = await create_requisition(data=data, session=session)
 
             self.assertEqual(requisition.telegram_user_id, mock_user.id)
@@ -105,7 +105,7 @@ class RequisitionServiceTests(unittest.IsolatedAsyncioTestCase):
 
         with (
             patch.object(CRUD, "get", AsyncMock(return_value=mock_requisition)),
-            patch.object(rmq_publisher, "publish", AsyncMock()) as publish,
+            patch.object(requisition_service, "enqueue_outbox_message", AsyncMock()) as publish,
         ):
             updated = await update_requisition_status(
                 requisition_id=1, data=update_data, session=session

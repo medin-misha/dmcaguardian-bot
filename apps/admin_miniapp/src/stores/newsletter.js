@@ -19,7 +19,8 @@ export const useNewsletterStore = defineStore('newsletter', {
 
   getters: {
     // Слать можно, если есть текст ИЛИ вложение. Пустую рассылку запрещаем.
-    canSend: (state) => state.text.trim().length > 0 || state.file !== null,
+    canSend: (state) => (state.audience.mode === 'all' || !!state.audience.search.trim()) &&
+      (state.text.trim().length > 0 || state.file !== null),
     // Человекочитаемое описание аудитории для диалога подтверждения.
     audienceLabel: (state) => {
       if (state.audience.mode === 'all') return 'Все пользователи'
@@ -96,6 +97,11 @@ export const useNewsletterStore = defineStore('newsletter', {
       this.keyboard.buttons.splice(index, 1)
     },
 
+    audiencePayload() {
+      return { audience: this.audience.mode, filters: this.audience.mode === 'all'
+        ? {} : { search: this.audience.search.trim(), field: this.audience.field || null } }
+    },
+    preview() { return newsletterApi.preview(this.audiencePayload()) },
     async send() {
       if (this.sending) return // защита от двойного клика / повторного входа
       this.error = null
@@ -112,14 +118,7 @@ export const useNewsletterStore = defineStore('newsletter', {
       // NewsletterRequest), бинарный файл — отдельным multipart-полем `file`.
       const hasButtons = this.keyboard.buttons.length > 0
       const body = {
-        // mode='all' → пустой фильтр (бэкенд возьмёт всех); 'filter' → search/field.
-        filters:
-          this.audience.mode === 'filter'
-            ? {
-                search: this.audience.search.trim() || null,
-                field: this.audience.field || null,
-              }
-            : { search: null, field: null },
+        ...this.audiencePayload(),
         text: this.text.trim() ? this.text : null,
         // use_buttons и buttons включаются только вместе (требование бэкенда).
         use_buttons: hasButtons ? this.keyboard.type.toUpperCase() : null,

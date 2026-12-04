@@ -4,61 +4,61 @@ from urllib.parse import urlparse
 from uuid import uuid4
 
 import aiobotocore.session
+from botocore.config import Config
 
 from app.core.config import settings
 
 
 class S3Client:
-    """Async S3/MinIO client for upload, download, and delete operations."""
+    """Async S3 client for upload, download, and delete operations."""
 
     @property
     def _scheme(self) -> str:
-        return "https" if settings.minio_secure else "http"
+        return "https" if settings.s3_secure else "http"
 
     def _client(self):
         return aiobotocore.session.get_session().create_client(
             "s3",
-            endpoint_url=f"{self._scheme}://{settings.minio_endpoint}",
-            aws_access_key_id=settings.minio_access_key,
-            aws_secret_access_key=settings.minio_secret_key,
+            config=Config(
+                connect_timeout=3, read_timeout=8, retries={"total_max_attempts": 2},
+                s3={"addressing_style": "path"},
+                request_checksum_calculation="when_required",
+                response_checksum_validation="when_required",
+            ),
+            endpoint_url=f"{self._scheme}://{settings.s3_endpoint}",
+            aws_access_key_id=settings.s3_access_key,
+            aws_secret_access_key=settings.s3_secret_key,
         )
 
     def _key_from_link(self, link: str) -> str:
         """Extract the object key from a full bucket URL, path, or raw key."""
-        if not link:
-            return ""
-
-        if "://" in link:
-            path = urlparse(link).path
+        parsed = urlparse(link)
+        if parsed.query or parsed.fragment or parsed.params or "\\" in link or "%" in link:
+            raise ValueError("Invalid stored object reference")
+        if parsed.scheme or link.startswith("/"):
+            if parsed.scheme and (parsed.scheme not in {"http", "https"} or parsed.netloc not in {settings.s3_endpoint, "minio:9000", "seaweedfs:8333"}):
+                raise ValueError("Unknown storage origin")
+            prefix = f"/{settings.s3_bucket}/"
+            if not parsed.path.startswith(prefix):
+                raise ValueError("Unexpected storage bucket")
+            key = parsed.path[len(prefix):]
         else:
-            parsed = urlparse(link)
-            if parsed.scheme and not parsed.netloc and "/" in parsed.path:
-                path = "/" + parsed.path
-            else:
-                path = parsed.path or parsed.netloc or link
-
-        path = path.lstrip("/")
-
-        # 1. Check if starts with bucket name
-        bucket_prefix = f"{settings.minio_bucket}/"
-        if path.startswith(bucket_prefix):
-            return path[len(bucket_prefix) :]
-
-        # 2. Check if bucket name is a segment in path
-        segments = path.split("/")
-        if settings.minio_bucket in segments:
-            idx = segments.index(settings.minio_bucket)
-            return "/".join(segments[idx + 1 :])
-
-        return path
+            key = link.removeprefix(f"{settings.s3_bucket}/")
+            if key == link and "/" in key:
+                raise ValueError("Ambiguous raw key")
+        if any(part in {"", ".", ".."} for part in key.split("/")):
+            raise ValueError("Empty or ambiguous object key")
+        return key
 
     async def create(self, file_obj: BinaryIO, filename: str, content_type: str) -> str:
-        """Upload file to bucket. Returns public link stored in DB.
+        """Upload file to bucket. Returns internal link stored in DB.
 
         Streams directly from the file-like object — no extra bytes copy in memory.
         ContentLength is required by S3; determined via seek without reading the data.
         """
         ext = Path(filename).suffix
+        if not ext[1:].isalnum() or len(ext) > 16:
+            ext = ""
         key = f"{uuid4().hex}{ext}"
 
         file_obj.seek(0, 2)
@@ -67,7 +67,7 @@ class S3Client:
 
         async with self._client() as client:
             await client.put_object(
-                Bucket=settings.minio_bucket,
+                Bucket=settings.s3_bucket,
                 Key=key,
                 Body=file_obj,
                 ContentLength=size,
@@ -75,7 +75,7 @@ class S3Client:
             )
 
         return (
-            f"{self._scheme}://{settings.minio_endpoint}/{settings.minio_bucket}/{key}"
+            f"{self._scheme}://{settings.s3_endpoint}/{settings.s3_bucket}/{key}"
         )
 
     async def read(self, link: str) -> bytes:
@@ -84,7 +84,7 @@ class S3Client:
 
         async with self._client() as client:
             response = await client.get_object(
-                Bucket=settings.minio_bucket,
+                Bucket=settings.s3_bucket,
                 Key=key,
             )
             async with response["Body"] as stream:
@@ -98,7 +98,7 @@ class S3Client:
 
         async with self._client() as client:
             response = await client.get_object(
-                Bucket=settings.minio_bucket,
+                Bucket=settings.s3_bucket,
                 Key=key,
             )
             body = response["Body"]
@@ -112,7 +112,7 @@ class S3Client:
 
         async with self._client() as client:
             await client.delete_object(
-                Bucket=settings.minio_bucket,
+                Bucket=settings.s3_bucket,
                 Key=key,
             )
 

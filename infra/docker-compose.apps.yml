@@ -1,44 +1,84 @@
-# ============================================================================
-# Leadorub — слой приложений (сервисы из apps/).
-# Запуск (из папки infra/, ПОСЛЕ поднятой инфраструктуры):
-#   docker compose -f docker-compose.apps.yml up -d --build
-#
-# Переменные берутся из infra/.env. Подключение к БД/брокеру/хранилищу идёт
-# по именам docker-сервисов из docker-compose.infra.yml через общую сеть
-# `leadorub`. Сеть создаётся автоматически любым из compose-файлов (имя и driver
-# совпадают), но инфраструктуру всё равно поднимаем первой — иначе backend
-# и боты стартуют, но им некуда подключаться.
-# ============================================================================
+name: ${APPS_PROJECT:-leadorub-apps}
 
-name: leadorub-apps
+x-task-env: &task-env
+      database_url: "${database_url:-}"
+      database_pool_size: "${database_pool_size:-}"
+      database_max_overflow: "${database_max_overflow:-}"
+      database_pool_timeout: "${database_pool_timeout:-}"
+      database_pool_recycle: "${database_pool_recycle:-}"
+      amqp_url: "${amqp_url:-}"
+      redis_password: "${redis_password:-}"
+      redis_host: "${redis_host:-}"
+      redis_db: "${redis_db:-}"
+      redis_port: "${redis_port:-}"
+      rabbitmq_default_exchange: "${rabbitmq_default_exchange:-}"
+      rabbitmq_default_exchange_type: "${rabbitmq_default_exchange_type:-}"
+      rabbitmq_default_queue: "${rabbitmq_default_queue:-}"
+      rabbitmq_default_routing_key: "${rabbitmq_default_routing_key:-}"
+      rabbitmq_prefetch_count: "${rabbitmq_prefetch_count:-}"
+      rabbitmq_consumer_enabled: "${rabbitmq_consumer_enabled:-}"
+      rabbitmq_enabled: "${rabbitmq_enabled:-}"
+      rabbitmq_publish_timeout: "${rabbitmq_publish_timeout:-}"
+      rabbitmq_reconnect_interval: "${rabbitmq_reconnect_interval:-}"
+      taskiq_schedule_prefix: "${taskiq_schedule_prefix:-}"
+      newsletter_chunk_size: "${newsletter_chunk_size:-}"
+      drip_timezone: "${drip_timezone:-}"
+      drip_catchup_seconds: "${drip_catchup_seconds:-}"
+      broadcast_enabled: "${ENABLE_BROADCASTS:-false}"
+      drip_enabled: "${ENABLE_DRIP:-false}"
+      taskiq_enabled: "${ENABLE_TASKIQ:-false}"
+      debug: "false"
 
 services:
   # --------------------------------------------------------------------------
   # Backend — FastAPI API. Читает строки подключения (database_url, amqp_url,
-  # redis_url, minio_*) из infra/.env; лишние переменные он игнорирует.
+  # redis_url, s3_*) из infra/.env; лишние переменные он игнорирует.
   # --------------------------------------------------------------------------
   backend:
     build:
       context: ../apps/backend
     restart: unless-stopped
-    env_file:
-      - .env
+    environment:
+      <<: *task-env
+      project_name: "${project_name:-}"
+      cors_origins: "${cors_origins:-}"
+      admin_username: "${admin_username:-}"
+      admin_password: "${admin_password:-}"
+      jwt_secret_key: "${jwt_secret_key:-}"
+      jwt_algorithm: "${jwt_algorithm:-}"
+      jwt_access_token_expire_minutes: "${jwt_access_token_expire_minutes:-}"
+      service_token: "${service_token:-}"
+      user_bot: "${user_bot:-}"
+      telegram_init_data_max_age_seconds: "${telegram_init_data_max_age_seconds:-}"
+      file_upload_max_size_bytes: "${file_upload_max_size_bytes:-}"
+      chat_upload_max_size_bytes: "${chat_upload_max_size_bytes:-}"
+      newsletter_upload_max_size_bytes: "${newsletter_upload_max_size_bytes:-}"
+      admin_login_rate_limit_attempts: "${admin_login_rate_limit_attempts:-}"
+      admin_login_rate_limit_ip_attempts: "${admin_login_rate_limit_ip_attempts:-}"
+      admin_login_rate_limit_window_seconds: "${admin_login_rate_limit_window_seconds:-}"
+      admin_login_trusted_proxy_cidrs: "${admin_login_trusted_proxy_cidrs:-}"
+      public_requisition_rate_limit_attempts: "${public_requisition_rate_limit_attempts:-}"
+      public_requisition_rate_limit_ip_attempts: "${public_requisition_rate_limit_ip_attempts:-}"
+      public_requisition_rate_limit_window_seconds: "${public_requisition_rate_limit_window_seconds:-}"
+      rabbitmq_outbox_poll_interval: "${rabbitmq_outbox_poll_interval:-}"
+      rabbitmq_outbox_batch_size: "${rabbitmq_outbox_batch_size:-}"
+      rabbitmq_outbox_lease_seconds: "${rabbitmq_outbox_lease_seconds:-}"
+      rabbitmq_outbox_retry_max_seconds: "${rabbitmq_outbox_retry_max_seconds:-}"
+      s3_endpoint: "${s3_endpoint:-s3-proxy:8333}"
+      s3_access_key: "${s3_access_key:-${minio_access_key:-}}"
+      s3_secret_key: "${s3_secret_key:-${minio_secret_key:-}}"
+      s3_bucket: "${s3_bucket:-${minio_bucket:-}}"
+      s3_secure: "${s3_secure:-${minio_secure:-}}"
     ports:
       # Для локальной диагностики; извне API доступен только через edge-Caddy.
       - "127.0.0.1:8000:8000"
-    volumes:
-      # Синхронизация миграций с хостом: контейнер применяет файлы версий из
-      # репозитория (entrypoint делает `alembic upgrade head` при старте).
-      # Новую миграцию создаёшь на хосте — после рестарта backend её накатит.
-      - ../apps/backend/alembic/versions:/app/alembic/versions
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/system/health')"]
       interval: 5s
       timeout: 3s
       retries: 12
       start_period: 10s
-    networks:
-      - leadorub
+    networks: [leadorub, s3_clients]
 
   # --------------------------------------------------------------------------
   # TaskIQ worker — исполняет фоновые таски (в т.ч. sweep капельных рассылок).
@@ -46,11 +86,13 @@ services:
   # накатил миграции и worker не стартовал на старой схеме БД.
   # --------------------------------------------------------------------------
   backend_worker:
+    profiles: [tasks]
     build:
       context: ../apps/backend
     restart: unless-stopped
-    env_file:
-      - .env
+    environment:
+      <<: *task-env
+      process_role: task
     # В runtime-образе нет uv — CLI taskiq доступен из .venv (он в PATH).
     command: ["taskiq", "worker", "app.modules.taskiq_module.broker:broker"]
     depends_on:
@@ -65,11 +107,13 @@ services:
   # не сломает идемпотентность (claim в БД), но будет впустую жечь ресурсы.
   # --------------------------------------------------------------------------
   backend_scheduler:
+    profiles: [tasks]
     build:
       context: ../apps/backend
     restart: unless-stopped
-    env_file:
-      - .env
+    environment:
+      <<: *task-env
+      process_role: task
     command: ["taskiq", "scheduler", "app.modules.taskiq_module.scheduler:scheduler"]
     depends_on:
       backend:
@@ -85,9 +129,34 @@ services:
     build:
       context: ../apps/tg_user_bot
     restart: unless-stopped
-    env_file:
-      - .env
+    profiles: [bot]
     environment:
+      drop_pending_updates: "false"
+      broadcast_enabled: "${ENABLE_BROADCASTS:-false}"
+      amqp_url: "${amqp_url:-}"
+      service_token: "${service_token:-}"
+      redis_password: "${redis_password:-}"
+      redis_host: "${redis_host:-}"
+      redis_port: "${redis_port:-}"
+      redis_db: "${redis_db:-}"
+      newsletter_idempotency_ttl_seconds: "${newsletter_idempotency_ttl_seconds:-}"
+      ADMIN_CONTACT_URL: "${ADMIN_CONTACT_URL:-}"
+      BUSINESS_GUIDE_PATH: "${BUSINESS_GUIDE_PATH:-}"
+      PERSONA_GUIDE_PATH: "${PERSONA_GUIDE_PATH:-}"
+      BUSINESS_VIDEO_PATH: "${BUSINESS_VIDEO_PATH:-}"
+      PERSONA_VIDEO_PATH: "${PERSONA_VIDEO_PATH:-}"
+      BACKEND_API_PREFIX: "${BACKEND_API_PREFIX:-}"
+      BACKEND_REQUEST_TIMEOUT: "${BACKEND_REQUEST_TIMEOUT:-}"
+      BOT_PARSE_MODE: "${BOT_PARSE_MODE:-}"
+      AUTH_CACHE_MAX_SIZE: "${AUTH_CACHE_MAX_SIZE:-}"
+      rabbitmq_default_exchange: "${rabbitmq_default_exchange:-}"
+      rabbitmq_default_exchange_type: "${rabbitmq_default_exchange_type:-}"
+      rabbitmq_default_queue: "${rabbitmq_default_queue:-}"
+      rabbitmq_default_routing_key: "${rabbitmq_default_routing_key:-}"
+      rabbitmq_prefetch_count: "${rabbitmq_prefetch_count:-}"
+      rabbitmq_consumer_enabled: "${rabbitmq_consumer_enabled:-}"
+      rabbitmq_publish_timeout: "${rabbitmq_publish_timeout:-}"
+      rabbitmq_reconnect_interval: "${rabbitmq_reconnect_interval:-}"
       TOKEN: ${user_bot}
       BACKEND_URL: http://backend:8000/
       CLIENT_MINIAPP_URL: ${CLIENT_MINIAPP_URL}
@@ -128,14 +197,19 @@ services:
     networks:
       - leadorub
 
-# ----------------------------------------------------------------------------
-# Общая сеть с infra. НЕ external: если сети ещё нет (apps подняли раньше infra),
-# compose создаст её сам; если её уже создал docker-compose.infra.yml — просто
-# переиспользует (будет безобидный warning "network ... was not created for
-# project"). Имя и driver совпадают с infra-compose, поэтому порядок запуска
-# больше не ломает старт.
-# ----------------------------------------------------------------------------
+  bucket-bootstrap:
+    profiles: [storage-admin]
+    build: ../apps/backend
+    env_file:
+      - path: ${BOOTSTRAP_ENV_FILE:-/nonexistent/bootstrap.env}
+        required: false
+    entrypoint: [python, "-"]
+    networks: [s3_clients]
+
 networks:
   leadorub:
-    name: leadorub
-    driver: bridge
+    name: ${APP_NETWORK:-leadorub}
+    external: true
+  s3_clients:
+    name: ${S3_CLIENT_NETWORK:-leadorub-s3-clients}
+    external: true

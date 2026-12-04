@@ -103,6 +103,16 @@ class NewsletterContent(BaseModel):
 
 
 class NewsletterRequest(NewsletterContent):
+    audience: Literal["all", "filter"]
+
+    @model_validator(mode="after")
+    def validate_audience(self):
+        if self.audience == "filter" and not (self.filters.search or "").strip():
+            raise ValueError("Filtered audience needs a search term")
+        if self.audience == "all" and (self.filters.search or self.filters.field):
+            raise ValueError("All audience cannot have filters")
+        return self
+
     filters: NewsletterFilters = Field(default_factory=NewsletterFilters)
 
 

@@ -218,3 +218,5 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+# Private SeaweedFS identity configuration
+infra/seaweed-s3.json

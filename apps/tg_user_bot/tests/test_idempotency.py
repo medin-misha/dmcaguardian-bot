@@ -1,3 +1,4 @@
+from app.modules.rmq_module.services.consumer import RetryableRMQError
 import unittest
 
 from app.modules.notification_module.services.idempotency import IdempotencyStore
@@ -72,13 +73,14 @@ class IdempotencyStoreClaimTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(await store.claim(None, 111))
         self.assertIsNotNone(await store.claim(None, 111))
 
-    async def test_claim_degrades_when_redis_unavailable(self) -> None:
+    async def test_claim_fails_closed_when_redis_unavailable(self) -> None:
         store = IdempotencyStore()
         store._redis = None  # Redis не подключён
         store._ttl = 100
-        self.assertIsNotNone(await store.claim("bcast-1", 111))
+        with self.assertRaises(RetryableRMQError):
+            await store.claim("bcast-1", 111)
 
-    async def test_claim_degrades_on_redis_error(self) -> None:
+    async def test_claim_fails_closed_on_redis_error(self) -> None:
         class _BoomRedis(_FakeRedis):
             async def set(self, *a, **k):
                 raise RuntimeError("redis down")
@@ -87,4 +89,5 @@ class IdempotencyStoreClaimTests(unittest.IsolatedAsyncioTestCase):
         store._redis = _BoomRedis()
         store._ttl = 100
         # Ошибка Redis в рантайме → degrade, шлём (True), не роняем рассылку.
-        self.assertIsNotNone(await store.claim("bcast-1", 111))
+        with self.assertRaises(RetryableRMQError):
+            await store.claim("bcast-1", 111)

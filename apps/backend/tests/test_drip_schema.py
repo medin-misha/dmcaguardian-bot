@@ -69,10 +69,10 @@ class NewsletterRefactorGuardTests(unittest.TestCase):
         self.assertTrue(issubclass(NewsletterRequest, NewsletterContent))
         with self.assertRaises(ValidationError):
             NewsletterRequest.model_validate(
-                {"text": "hi", "use_buttons": "INLINE", "buttons": [{"text": "x"}]}
+                {"audience": "all", "text": "hi", "use_buttons": "INLINE", "buttons": [{"text": "x"}]}
             )
 
     def test_newsletter_request_keeps_filters_default(self) -> None:
-        request = NewsletterRequest.model_validate({"text": "hi"})
+        request = NewsletterRequest.model_validate({"audience": "all", "text": "hi"})
         self.assertIsNone(request.filters.search)
         self.assertIsNone(request.filters.field)

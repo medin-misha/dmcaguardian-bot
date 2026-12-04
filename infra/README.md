@@ -13,68 +13,24 @@
 | `postgres` | основная БД (бэкенд) | — | — |
 | `redis` | result backend и расписания taskiq | — | — |
 | `rabbitmq` | брокер сообщений (aio-pika, taskiq) | 127.0.0.1:15672 | http://localhost:15672 |
-| `minio` | S3-хранилище для file_module | 127.0.0.1:9001 | http://localhost:9001 |
-| `minio-init` | одноразовое создание бакета | — | — |
+| `seaweedfs` | S3-хранилище file_module (master/volume/filer/S3) | — | — |
 | `loki` | хранилище логов | — | — |
 | `alloy` | сбор логов контейнеров → Loki | — | — |
 | `grafana` | дашборды и просмотр логов | 127.0.0.1:3000 | http://localhost:3000 |
 
-Логины/пароли для UI берутся из `.env` (RabbitMQ — `RABBITMQ_DEFAULT_*`, MinIO — `MINIO_ROOT_*`, Grafana — `GRAFANA_ADMIN_*`).
+Логины/пароли для UI берутся из `.env` (RabbitMQ — `RABBITMQ_DEFAULT_*`, Grafana — `GRAFANA_ADMIN_*`).
 
-## Подготовка
+## Перед запуском
 
-```bash
-cp .env.example .env
-# затем заполни значения в .env (как минимум токены ботов user_bot/admin_bot)
+Все команды ниже выполняются из `infra/`. На существующем сервере **не копировать шаблон поверх .env**, не объединять Compose-проекты и не запускать общий up/down. Зафиксировать daemon/context, project names, overrides, имена текущих сетей/томов, образ API, Alembic revision, health и HTTPS routes. Сохранить приватно старый env/overrides/Caddy. Для новой установки создать .env с mode 0600, заполнить уникальные значения из менеджера секретов; для работающей — дополнить проверенную копию, атомарно установить с прежними правами. Не печатать resolved config/inspect Env. Сгенерировать пароль edge интерактивно (не в argv):
+
+```sh
+docker run --rm -it --network none caddy:2.11.4-alpine caddy hash-password
 ```
 
-Для дополнительной защиты инфраструктурных панелей сгенерируй отдельный пароль:
+Для нового стенда сначала поднимите только postgres, redis и rabbitmq; для действующего не пересоздавайте их. Compose infra владеет общей сетью (по умолчанию leadorub), apps подключает её как external. Проверьте имена (APP_NETWORK/S3_CLIENT_NETWORK) и владельцев у обоих проектов. Storage находится на внутренней сети, только узкий proxy слушает :8333 на второй внутренней сети; из приложений к ней подключён только backend. Сервисные API master/filer/volume из сети приложений недоступны. Нет host ports, edge routes или Docker socket у storage.
 
-```bash
-docker run --rm caddy:2.11.4-alpine caddy hash-password --plaintext 'strong-password'
-```
-
-Запиши логин в `EDGE_ADMIN_USER`, а результат команды — в
-`EDGE_ADMIN_PASSWORD_HASH`. В `.env` каждый символ `$` в хеше нужно удвоить
-(`$` → `$$`), иначе Compose воспримет его как подстановку переменной. Это Basic
-Auth на edge-Caddy; после него Grafana, MinIO или RabbitMQ всё равно запросят
-свои учётные данные.
-
-> **Важно про `.env`.** Docker Compose ищет `.env` в текущей директории, а не рядом
-> с compose-файлом. Поэтому запускай команды **из папки `infra/`** (как ниже) либо
-> добавляй флаг `--env-file infra/.env`. Иначе переменные окажутся пустыми.
-
-## Запуск
-
-Инфраструктуру поднимаем **первой** — она создаёт общую сеть `leadorub`, к которой
-подключаются приложения.
-
-```bash
-# 1. Инфраструктура
-docker compose -f docker-compose.infra.yml up -d
-
-# 2. Приложения (сборка образов при первом запуске)
-docker compose -f docker-compose.apps.yml up -d --build
-```
-
-Остановка:
-
-```bash
-docker compose -f docker-compose.apps.yml down
-docker compose -f docker-compose.infra.yml down
-# с удалением данных (volumes):
-docker compose -f docker-compose.infra.yml down -v
-```
-
-## Сеть
-
-`docker-compose.infra.yml` создаёт bridge-сеть с фиксированным именем `leadorub`.
-`docker-compose.apps.yml` подключается к ней как `external`. Если запускаешь apps
-без infra, создай сеть вручную:
-
-```bash
-docker network create leadorub
-```
+До переключения API — процедура ниже. ACL среды контейнеров применяются при их **следующем** плановом пересоздании, а не командой перезапуска всего стека. Рабочие PostgreSQL, RabbitMQ, Caddy/TLS и обе SPA отдельно планируются; не переписывать рабочий Caddyfile. У bootstrap-админа пустая таблица является необходимым условием; после первого подтверждённого входа удалить admin_password из deployment env. Не ротировать действующие ключи вслепую.
 
 ## Edge-Caddy и HTTPS (sslip.io)
 
@@ -93,7 +49,6 @@ IP, причём поддомены тоже (`grafana.<IP>.sslip.io` → `<IP>`
 |---|---|
 | Админ-панель | `https://<IP>.sslip.io` |
 | Grafana | `https://grafana.<IP>.sslip.io` |
-| MinIO консоль | `https://minio.<IP>.sslip.io` |
 | RabbitMQ UI | `https://rabbitmq.<IP>.sslip.io` |
 
 **Требования:** публичный IP, открытые порты 80/443 (нужны Let's Encrypt для
@@ -108,12 +63,6 @@ ACME-challenge), для HTTP/3 — также UDP/443. Сертификаты л
 двух удостоверяющих центра (Let's Encrypt и ZeroSSL) и сам переключается на
 запасного. Для настоящего прода надёжнее купить дешёвый домен
 (`PUBLIC_HOST=admin.example.com`) — тогда и лимиты, и доступность DNS только твои.
-
-**MinIO консоль за поддоменом:** если после логина консоль редиректит не туда
-(на http или на чужой хост), раскомментируй `MINIO_BROWSER_REDIRECT_URL` в
-сервисе `minio` (см. `docker-compose.infra.yml`). Также учти: образ
-`minio/minio:latest` — «плавающий» тег, и в свежих community-сборках веб-консоль
-может быть урезана по функционалу.
 
 Прямые HTTP-порты сервисов привязаны к `127.0.0.1`: они удобны для диагностики
 на самом сервере, но недоступны извне. Edge-Caddy продолжает обращаться к ним
@@ -147,16 +96,7 @@ ACME-challenge), для HTTP/3 — также UDP/443. Сертификаты л
 > live-tail есть только в **Explore → Loki → Live**: это ограничение Grafana, на
 > дашбордах режима Live нет.
 
-> **Если логи перестали идти после простоя/скачка системного времени.** Loki в
-> single-binary режиме держит кольцо ингестеров в памяти и проверяет здоровье по
-> heartbeat. При резком скачке часов кольцо «протухает», и `push` от `alloy` начинает
-> отбиваться `HTTP 500 empty ring` (видно в `docker logs <loki>`). Лечится чистым
-> перезапуском с очисткой состояния:
-> ```bash
-> docker compose -f docker-compose.infra.yml -f docker-compose.apps.yml rm -sf loki alloy
-> docker volume rm leadorub-apps_loki_data   # удаляет старые логи
-> docker compose -f docker-compose.infra.yml -f docker-compose.apps.yml up -d loki alloy
-> ```
+Не включать Alloy в рамках storage rollout. Read-only mount Docker socket не является API ACL: текущий мониторинг требует отдельного доверенного daemon/проекта или ограничивающего socket proxy и отдельного окна.
 
 ## Нюансы
 
@@ -168,14 +108,75 @@ ACME-challenge), для HTTP/3 — также UDP/443. Сертификаты л
 - **Хосты в строках подключения** — это имена docker-сервисов (`postgres`,
   `rabbitmq`, ...), а не `localhost`. Если запускаешь приложение на хосте вне
   docker, переопредели соответствующие переменные на `localhost`.
-- **Миграции БД** автоматически не применяются. Накатить вручную:
-  ```bash
-  docker compose -f docker-compose.apps.yml exec backend uv run alembic upgrade head
-  ```
-- **TaskIQ (worker + scheduler).** Сервисы `backend_worker` и `backend_scheduler`
-  в `docker-compose.apps.yml` собираются из того же образа, что backend, и нужны
-  для фоновых задач — в первую очередь для капельных рассылок
-  (`drip_newsletter_sweep`, cron раз в минуту). Оба требуют `taskiq_enabled=true`
-  в `.env`, иначе scheduler-процесс поднимется «пустым» и cron не сработает.
-  Scheduler должен работать ровно в одну реплику. Оба сервиса ждут healthy
-  backend (его entrypoint к этому моменту уже накатил миграции).
+- **Миграции БД** выполняются автоматически entrypoint backend; проверь резервную копию PostgreSQL перед запуском.
+- **Рассылки и профили**: запуск без профилей — API и две SPA, не bot/tasks. До переключения проверить и остановить ранее запущенные старые worker/scheduler/bot; смена профиля сама их не останавливает. Не выключать Rabbit для запрета рассылок: transactional chat/requisitions и outbox продолжают работать. Отдельные opt-in: профиль bot для polling, tasks для worker/scheduler, ENABLE_BROADCASTS для отправки, ENABLE_DRIP и ENABLE_TASKIQ дополнительно для cron. Старые drip_enabled/taskiq_enabled из .env сами их не включают. Не включать флаги пока backlog не просмотрен: старые telegram.newsletter в DB удерживаются, в смешанной RMQ очереди bot складывает полный envelope в durable telegram_notifications.hold перед ack. Hold не потребляется автоматически. Не очищать очередь, не replay без отдельного утверждения и дедупликации. Новые заявки/ответы имеют собственный тип telegram.notification. Профиль bot сохраняет pending updates. Без одобренного PDF обе воронки дают кнопки без документа и без обещания файла.
+
+## SeaweedFS: подготовка и миграция
+
+SeaweedFS 4.56 — S3, **не замена PostgreSQL**. До подготовки проверьте агрегированно File rows и доступный источник старых байтов; отсутствие процесса MinIO не доказывает пустой bucket. Не переключать непустую БД на пустое хранилище. На очень старом Alembic revision проверьте потерю last_seen_at исторической миграцией; не переписывайте применённые миграции. Сохраните согласованные проверенные копии PG и объектов, старый образ/сетевые назначения и настройки.
+
+Поля s3_access_key/secret_key/bucket/secure имеют приоритет над одноимёнными minio_*; старый minio_endpoint намеренно **не используется**. Новый endpoint по умолчанию s3-proxy:8333. Сохраните имя bucket и ключи File без UPDATE. Заполните явные s3_* в приватной копии deployment env, оставив исходный env для rollback. Оператор сверяет все настройки, не переносит полный env в соседние сервисы. Некавыченные зарезервированные символы в пароле DSN должны быть percent-encoded (пароль самой БД не меняется).
+
+1. В приватном каталоге вне Git (0700) подготовьте абсолютные пути IDENTITY_FILE и BOOTSTRAP_ENV_FILE, экспортируйте **пути**, не ключи. Создайте документ интерактивно. Создайте отдельный mode 0600 bootstrap env только с s3_bucket, BOOTSTRAP_ACCESS_KEY, BOOTSTRAP_SECRET_KEY, соответствующими временной identity. Приложение получает только свою Read/Write/List identity, bootstrap — Admin только одного bucket. Файл JSON установится через stdin в named volume с owner 1000:1000, mode 0400 **внутри daemon namespace**; не делать host chown/sudo и не ослаблять mode. Исполнять из infra/:
+
+```sh
+python3 create-seaweed-config.py "$IDENTITY_FILE"
+./storage.sh install
+./storage.sh start
+./storage.sh build
+./storage.sh bucket
+./storage.sh bucket
+```
+
+2. В приватном JSON удалите **только identity bootstrap**. Backend identity и её ключи остаются прежними. Перечитать конфиг только в storage; verify revoke до удаления временного bootstrap env (следующая команда bucket обязана вернуть отказ авторизации, а не сетевую ошибку!). Затем удалить/отозвать временные ключи в секретном хранилище. Проверить доступ из отдельного экземпляра нового API-образа **без его entrypoint, БД или миграций**:
+
+```sh
+./storage.sh install
+./storage.sh reload
+./storage.sh bucket     # ожидается отказ авторизации
+./storage.sh preflight  # ожидается успех HeadBucket как backend
+```
+
+3. До разрешения записи сверить содержимое старых File, sizes/hashes и восстановление. На любом отказе остановиться: старый API продолжает работать до успешного preflight. Только в согласованное окно — точечная замена API после backup; два frontend обновляются отдельно, не менять исторические маршруты. Перепроверить сохранение заявок без массовых отправок. Standalone disposable gate: bash infra/tests/release.sh из checkout. На rootless runner указать DOCKER_HOST его Unix socket; rootful результат не заменяет rootless gate.
+
+### Перенос существующих данных MinIO
+
+Не запускайте новую конфигурацию поверх живых записей до миграции. В maintenance
+остановите запись приложений, scheduler/worker и ботов; убедитесь, что записи
+действительно прекратились. Сделайте согласованные проверенные копии PostgreSQL
+и старого MinIO volume, сохраните старую конфигурацию и ключи за пределами Git.
+**Не удаляйте `minio_data`, не используйте `down -v`.** Новый том отдельный.
+Сохраните прежнее имя bucket: PostgreSQL содержит ссылки вида
+`http://minio:9000/<bucket>/<key>`; backend извлекает ключ из пути и работает
+через новый S3 endpoint, поэтому замена URL в БД не нужна при неизменном bucket.
+С помощью проверенного S3-клиента (например, `mc mirror` без `--remove`) скопируйте
+объекты и метаданные из старого bucket в новый, используя временные S3 credentials
+с минимальными правами на соответствующие bucket. Старый MinIO придётся держать
+в отдельном изолированном compose-проекте/сети до завершения копирования: этот
+compose больше не запускает его. Проверьте списки ключей, размеры и содержимое
+(контрольные суммы/побайтовую сверку, а не только ETag), плюс загрузку файлов
+через backend. При расхождениях не открывайте запись. После успешной сверки
+переключите `s3_*`, проверьте старт и несколько существующих записей; старую
+копию храните до окончания согласованного периода отката. Откат — остановить
+запись, вернуть предыдущий compose/env и согласованную пару БД/объектов; если
+после переключения были новые записи, их надо отдельно сохранить/сверить, иначе
+откат приведёт к потере данных. Ссылки — внутренние идентификаторы, не публичные URL.
+
+### Backup / restore
+
+Регулярно останавливайте запись и делайте согласованную копию PostgreSQL
+(`pg_dump` в защищённое хранилище) и всего `seaweed_data` (включая master,
+filerldb2 и volume-файлы), предпочтительно при остановленном SeaweedFS или
+через консистентный снапшот. Храните S3 identity config отдельно и безопасно,
+шифруйте копии, контролируйте сроки хранения. Для восстановления на изолированном
+стенде: остановить сервисы, восстановить БД и полный том как пару на момент
+снимка, восстановить конфигурацию доступа, запустить storage, проверить
+`head_bucket`, сравнить ключи и данные, проверить скачивание через backend.
+Только после проверки возобновлять запись. Одноузловой том не заменяет backup.
+
+Перед production-стартом отдельно проверьте PDF в репозитории: известный файл
+содержит материал про тренировки, а не DMCA; отключите его выдачу или явно
+настройте корректный файл после согласования. Не включайте массовые рассылки
+без отдельного решения; в примере отключите taskiq/drip и не запускайте scheduler.
+
+До включения bot-профиля проверить на подтверждённой БД только агрегат, без вывода ID или персональных данных: `SELECT count(*) AS invalid_destinations FROM telegramuser WHERE telegram_id IS NULL OR telegram_id <= 0 OR telegram_id >= 4503599627370496;` Ненулевой результат расследовать до включения, без автоматической перепривязки или replay. Небезопасный адрес исходящего персонального уведомления отправляется в hold даже при явном включении рассылок.

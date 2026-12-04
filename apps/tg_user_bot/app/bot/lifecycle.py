@@ -26,9 +26,9 @@ def register_lifecycle(dispatcher: Dispatcher, settings: MainSettings) -> None:
 
         await bot.delete_webhook(drop_pending_updates=settings.drop_pending_updates)
         await startup_system_runtime(settings)
-        await startup_rmq_runtime(settings)
         # Подключаем Redis-стор идемпотентности рассылки (best-effort, см. degrade).
         await idempotency_store.connect(settings)
+        await startup_rmq_runtime(settings)
         logger.info("Bot %s started in polling mode", settings.project_name)
 
     async def on_shutdown(bot: Bot) -> None:

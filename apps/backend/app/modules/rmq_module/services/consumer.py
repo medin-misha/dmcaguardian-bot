@@ -71,11 +71,22 @@ class RMQConsumerService:
         try:
             await registration.handler(message)
         except Exception:
-            logger.exception(
-                "RMQ consumer handler failed for queue '%s'",
-                registration.queue_name,
-            )
-            await incoming.reject(requeue=False)
+            # Never drop a valid business envelope on DB/Redis/file I/O errors.
+            # Rabbit's redelivered bit bounds automatic attempts without changing
+            # declarations on an existing queue. After one retry, park for review.
+            if incoming.redelivered:
+                from .publisher import rmq_publisher
+                held = registration.queue_name + ".hold"
+                try:
+                    await rmq_publisher.publish(event="delivery.held", payload=message.model_dump(mode="json"),
+                                                queue_name=held, routing_key=held)
+                except Exception:
+                    logger.warning("Hold queue unavailable for %s", registration.queue_name)
+                else:
+                    await incoming.ack()
+                    return
+            await asyncio.sleep(2)
+            await incoming.reject(requeue=True)
             return
 
         await incoming.ack()

@@ -373,3 +373,5 @@ Cron-таска TaskIQ `drip_newsletter_sweep` (раз в минуту, `tasks.p
   (worker исполняет sweep, scheduler кладёт его в очередь по cron);
 - настройки: `drip_enabled` (выключатель sweep), `drip_timezone`,
   `drip_catchup_seconds`.
+
+Регистрация (включая bulk) принимает только положительный JSON integer ID пользователя Telegram до 52 бит. Строки, bool и групповые ID не принимаются. Чтение существующих строк не изменено.

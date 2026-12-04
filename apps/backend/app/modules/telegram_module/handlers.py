@@ -1,3 +1,5 @@
+from pydantic import ValidationError
+from fastapi import HTTPException
 from typing import Annotated
 
 from fastapi import (
@@ -60,7 +62,7 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/telegram", tags=["telegram"])
 
-SessionDep = Annotated[AsyncSession, Depends(database.get_session)]
+SessionDep = Annotated[AsyncSession, Depends(database.get_session, scope="function")]
 
 
 async def _delete_s3_object(link: str) -> None:
@@ -154,7 +156,7 @@ async def get_telegram_user(
 async def list_telegram_users(
     session: SessionDep,
     page: Annotated[int, Query(ge=1)] = 1,
-    limit: Annotated[int, Query(ge=1)] = 10,
+    limit: Annotated[int, Query(ge=1, le=500)] = 10,
     search: str | None = None,
     field: str | None = None,
 ) -> list[TelegramUser]:
@@ -166,6 +168,12 @@ async def list_telegram_users(
         search=search,
         field=field,
     )
+
+
+@router.post("/newsletter/preview", dependencies=[Depends(require_admin)])
+async def preview_newsletter(data: NewsletterRequest, session: SessionDep) -> dict[str, int]:
+    return {"recipients": await CRUD.count(model=TelegramUser, session=session,
+                                           search=data.filters.search, field=data.filters.field)}
 
 
 @router.post(
@@ -183,7 +191,12 @@ async def send_newsletter(
     payload — JSON тела рассылки (filters/text/use_buttons/buttons);
     file — опциональное вложение (multipart). Логика — в services.
     """
-    request = NewsletterRequest.model_validate_json(payload)
+    if not settings.broadcast_enabled:
+        raise HTTPException(403, "Broadcasts are disabled")
+    try:
+        request = NewsletterRequest.model_validate_json(payload)
+    except ValidationError:
+        raise HTTPException(422, "Invalid newsletter payload") from None
     if file is not None:
         await validate_upload_size(
             file, max_size_bytes=settings.newsletter_upload_max_size_bytes
@@ -205,7 +218,12 @@ async def create_drip_newsletter(
     file: UploadFile | None = None,
 ) -> DripNewsletter:
     """Создаёт правило: multipart как у /newsletter — JSON payload + файл."""
-    data = DripNewsletterCreate.model_validate_json(payload)
+    if not settings.broadcast_enabled:
+        raise HTTPException(403, "Broadcasts are disabled")
+    try:
+        data = DripNewsletterCreate.model_validate_json(payload)
+    except ValidationError:
+        raise HTTPException(422, "Invalid newsletter payload") from None
     if file is not None:
         await validate_upload_size(
             file, max_size_bytes=settings.newsletter_upload_max_size_bytes
@@ -221,7 +239,7 @@ async def create_drip_newsletter(
 async def list_drip_newsletters(
     session: SessionDep,
     page: Annotated[int, Query(ge=1)] = 1,
-    limit: Annotated[int, Query(ge=1)] = 10,
+    limit: Annotated[int, Query(ge=1, le=500)] = 10,
 ) -> list[DripNewsletter]:
     return await list_drip_newsletters_service(session=session, page=page, limit=limit)
 
@@ -309,7 +327,7 @@ async def get_user_profile(
 async def list_user_profiles(
     session: SessionDep,
     page: Annotated[int, Query(ge=1)] = 1,
-    limit: Annotated[int, Query(ge=1)] = 10,
+    limit: Annotated[int, Query(ge=1, le=500)] = 10,
     search: str | None = None,
     field: str | None = None,
 ) -> list[UserProfile]:
@@ -379,7 +397,7 @@ async def get_user_stats(
 async def list_user_stats(
     session: SessionDep,
     page: Annotated[int, Query(ge=1)] = 1,
-    limit: Annotated[int, Query(ge=1)] = 10,
+    limit: Annotated[int, Query(ge=1, le=500)] = 10,
     search: str | None = None,
     field: str | None = None,
 ) -> list[UserStats]:

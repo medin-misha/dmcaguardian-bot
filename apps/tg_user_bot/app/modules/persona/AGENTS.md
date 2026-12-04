@@ -36,3 +36,5 @@ they must never break the /start UX.
 - `video_caption` must stay within Telegram's 1024-char caption limit
   (guarded by `tests/test_persona_funnel.py`).
 - New assets go to `assets/` and are configured via `PERSONA_*` env settings.
+
+Release: guide path defaults to None. Only an explicitly approved PDF is delivered. Without it, the funnel sends neutral contact/application buttons and records state; no guide promise or video caption. The legacy training asset is never an approved guide.

@@ -170,10 +170,10 @@ telegram_template/
 - `BOT_PARSE_MODE` — режим форматирования, по умолчанию `HTML`
 - `CLIENT_MINIAPP_URL` — HTTPS URL клиентского Mini App
 - `ADMIN_CONTACT_URL` — ссылка на аккаунт админа для кнопки «Написать»; без неё кнопка скрыта
-- `PERSONA_GUIDE_PATH` — путь к PDF-гайду; по умолчанию `assets/sila_tvorozhka.pdf`
+- `PERSONA_GUIDE_PATH` — путь к согласованному PDF; по умолчанию выдача отключена
 - `PERSONA_VIDEO_PATH` — путь к видео воронки; по умолчанию `assets/coala.mp4`
 - `BUSINESS_GUIDE_PATH`, `BUSINESS_VIDEO_PATH` — ассеты воронки для агентств;
-  по умолчанию те же файлы, что у persona
+  по умолчанию гайд не задан, кнопки доступны без выдачи документа
 - `DEBUG` — включает debug-only команды вроде `/usersysinfo`
 
 Важно:

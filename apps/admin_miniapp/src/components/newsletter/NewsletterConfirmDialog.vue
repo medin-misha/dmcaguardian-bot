@@ -1,4 +1,6 @@
 <script setup>
+import { onMounted, ref } from 'vue'
+import { extractError } from '@/api/http'
 import { useNewsletterStore } from '@/stores/newsletter'
 import BaseModal from '@/components/ui/BaseModal.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
@@ -6,6 +8,12 @@ import BaseButton from '@/components/ui/BaseButton.vue'
 const emit = defineEmits(['close', 'sent'])
 
 const store = useNewsletterStore()
+
+const recipients = ref(null)
+onMounted(async () => {
+  try { recipients.value = await store.preview() }
+  catch (e) { store.error = extractError(e) }
+})
 
 async function confirm() {
   await store.send()
@@ -17,7 +25,7 @@ async function confirm() {
 <template>
   <BaseModal title="Подтверждение рассылки" @close="emit('close')">
     <div class="confirm">
-      <p class="confirm__row"><b>Аудитория:</b> {{ store.audienceLabel }}</p>
+      <p class="confirm__row"><b>Аудитория:</b> {{ store.audienceLabel }} · {{ recipients ?? "…" }} получателей</p>
       <p class="confirm__row">
         <b>Текст:</b>
         <span v-if="store.text">{{ store.text }}</span>
@@ -40,7 +48,7 @@ async function confirm() {
       <BaseButton variant="ghost" :disabled="store.sending" @click="emit('close')">
         Отмена
       </BaseButton>
-      <BaseButton :disabled="store.sending" @click="confirm">
+      <BaseButton :disabled="store.sending || !recipients" @click="confirm">
         {{ store.sending ? 'Отправка…' : 'Разослать' }}
       </BaseButton>
     </template>

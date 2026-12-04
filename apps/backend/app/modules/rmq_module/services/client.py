@@ -44,7 +44,7 @@ class RMQClient:
             )
 
         self._connection = await connect_robust(self._amqp_url)
-        self._channel = await self._connection.channel()
+        self._channel = await self._connection.channel(publisher_confirms=True, on_return_raises=True)
         await self._channel.set_qos(prefetch_count=rmq_settings.prefetch_count)
         logger.info("RabbitMQ connection established")
 
