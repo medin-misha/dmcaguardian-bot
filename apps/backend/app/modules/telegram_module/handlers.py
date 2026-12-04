@@ -1,4 +1,4 @@
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 from fastapi import HTTPException
 from typing import Annotated
 
@@ -202,6 +202,26 @@ async def send_newsletter(
             file, max_size_bytes=settings.newsletter_upload_max_size_bytes
         )
     return await send_newsletter_service(request=request, file=file, session=session)
+
+
+class DripCapabilities(BaseModel):
+    broadcast_enabled: bool
+    drip_enabled: bool
+    taskiq_enabled: bool
+
+
+@router.get(
+    "/drip-capabilities",
+    response_model=DripCapabilities,
+    dependencies=[Depends(require_admin)],
+)
+async def drip_capabilities() -> DripCapabilities:
+    """Read-only delivery switches for authenticated admins; no secrets."""
+    return DripCapabilities(
+        broadcast_enabled=settings.broadcast_enabled,
+        drip_enabled=settings.drip_enabled,
+        taskiq_enabled=settings.taskiq_enabled,
+    )
 
 
 # Капельные рассылки: правило «состояние → через N дней в HH:MM отправить

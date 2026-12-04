@@ -14,6 +14,8 @@ export const useDripNewslettersStore = defineStore('dripNewsletters', {
     rules: [],
     loading: false,
     listError: null,
+    listLoaded: false,
+    capabilities: null,
     // Триггер создаваемого правила.
     title: '',
     triggerState: '',
@@ -29,6 +31,11 @@ export const useDripNewslettersStore = defineStore('dripNewsletters', {
   }),
 
   getters: {
+    listState: (state) => state.loading ? 'loading' : state.listError ? 'error'
+      : !state.listLoaded ? 'idle' : state.rules.length ? 'ready' : 'empty',
+    deliveryEnabled: (state) => ['broadcast_enabled', 'drip_enabled', 'taskiq_enabled']
+      .every((key) => state.capabilities?.[key] === true),
+
     // Кнопка отправки формы активна, когда есть контент И валиден триггер.
     canSend: (state) => {
       const hasContent = state.text.trim().length > 0 || state.file !== null
@@ -92,9 +99,17 @@ export const useDripNewslettersStore = defineStore('dripNewsletters', {
     async fetchRules() {
       this.loading = true
       this.listError = null
+      this.listLoaded = false
+      this.capabilities = null
       try {
         // Правил единицы — пагинация в v1 не нужна, берём с запасом.
-        this.rules = await dripNewslettersApi.list({ page: 1, limit: 100 })
+        const [rules, capabilities] = await Promise.all([
+          dripNewslettersApi.list({ page: 1, limit: 100 }),
+          dripNewslettersApi.capabilities(),
+        ])
+        this.rules = rules
+        this.capabilities = capabilities
+        this.listLoaded = true
       } catch (err) {
         this.listError = extractError(err)
       } finally {

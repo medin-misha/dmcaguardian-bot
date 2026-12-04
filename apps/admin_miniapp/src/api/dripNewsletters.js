@@ -3,6 +3,9 @@ import { http } from '@/api/http'
 const BASE = '/telegram/drip-newsletters'
 
 export const dripNewslettersApi = {
+  capabilities() {
+    return http.get('/telegram/drip-capabilities').then((r) => r.data)
+  },
   // Список правил. Ответ: DripNewsletterRead[] (с sent_count).
   list(params) {
     return http.get(BASE, { params }).then((r) => r.data)

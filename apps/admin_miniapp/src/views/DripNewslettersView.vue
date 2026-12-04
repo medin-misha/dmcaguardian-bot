@@ -57,12 +57,15 @@ onMounted(() => store.fetchRules())
 
 <template>
   <div class="drip">
+    <p v-if="store.capabilities && !store.deliveryEnabled" class="drip__notice" role="status">
+      Автоотправка отключена. Доступен только просмотр правил; сообщения не отправляются.
+    </p>
     <p v-if="createdNotice" class="drip__notice">Правило создано ✓</p>
     <p v-if="store.error" class="drip__error">{{ store.error }}</p>
 
     <div class="drip__cols">
       <!-- Форма создания: триггер + сообщение -->
-      <section class="drip__form">
+      <section v-if="store.deliveryEnabled" class="drip__form">
         <div class="drip__trigger">
           <h3 class="drip__title">Триггер</h3>
           <BaseInput v-model="title" label="Название (для списка)" placeholder="Догрев после /start" />
@@ -97,10 +100,13 @@ onMounted(() => store.fetchRules())
       <!-- Список правил -->
       <section class="drip__list">
         <h3 class="drip__title">Правила</h3>
-        <p v-if="store.listError" class="drip__error">{{ store.listError }}</p>
-        <p v-if="store.loading" class="drip__muted">Загрузка…</p>
-        <p v-else-if="!store.rules.length" class="drip__muted">Правил пока нет</p>
+        <p v-if="store.listState === 'loading'" class="drip__muted">Загрузка…</p>
+        <p v-else-if="store.listState === 'error'" class="drip__error" role="alert">
+          Не удалось загрузить правила: {{ store.listError }}
+        </p>
+        <p v-else-if="store.listState === 'empty'" class="drip__muted">Правил пока нет</p>
 
+        <template v-if="store.listState === 'ready'">
         <article v-for="rule in store.rules" :key="rule.id" class="drip__card">
           <div class="drip__card-main">
             <b>{{ rule.title || `Правило #${rule.id}` }}</b>
@@ -116,12 +122,13 @@ onMounted(() => store.fetchRules())
             >
               {{ rule.is_active ? 'активно' : 'выключено' }}
             </span>
-            <BaseButton variant="ghost" @click="store.toggleActive(rule)">
+            <BaseButton v-if="store.deliveryEnabled" variant="ghost" @click="store.toggleActive(rule)">
               {{ rule.is_active ? 'Выключить' : 'Включить' }}
             </BaseButton>
-            <BaseButton variant="ghost" @click="onDelete(rule)">Удалить</BaseButton>
+            <BaseButton v-if="store.deliveryEnabled" variant="ghost" @click="onDelete(rule)">Удалить</BaseButton>
           </div>
         </article>
+        </template>
       </section>
     </div>
   </div>
