@@ -43,14 +43,28 @@ jobs:
       - run: npm run build
 
   isolated-storage:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - uses: docker/setup-docker-action@v4
-        with:
-          rootless: true
-          set-host: true
-      - run: |
-          docker info --format '{{json .SecurityOptions}}' | grep -q rootless
+      - name: Start rootless Docker as a systemd user service
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends docker-ce-rootless-extras uidmap dbus-user-session slirp4netns
+          # Only on this disposable hosted VM. Do not leave a rootful fallback.
+          sudo systemctl disable --now docker.service docker.socket
+          sudo loginctl enable-linger "$(id -un)"
+          runtime_dir=$(loginctl show-user "$(id -un)" --property=RuntimePath --value)
+          test "$runtime_dir" = "/run/user/$(id -u)"
+          export XDG_RUNTIME_DIR="$runtime_dir" DBUS_SESSION_BUS_ADDRESS="unix:path=$runtime_dir/bus"
+          systemctl --user start dbus.socket
+          # Docker's packaged installer creates a delegated user unit (Delegate=yes).
+          dockerd-rootless-setuptool.sh install
+          systemctl --user is-active docker.service
+          echo "DOCKER_HOST=unix://$runtime_dir/docker.sock" >> "$GITHUB_ENV"
+      - name: Verify rootless cgroups and run the complete release gate
+        run: |
+          docker info --format '{{json .SecurityOptions}}' | grep -Fq 'name=rootless'
+          test "$(docker info --format '{{.CgroupDriver}} {{.CgroupVersion}}')" = 'systemd 2'
+          docker run --rm --network none python:3.12-slim-bookworm true
           bash infra/tests/release.sh
